@@ -146,9 +146,15 @@ func setFrame(_ win: Win, _ frame: CGRect) -> CGSize? {
     return size
 }
 
+// When focus() last ran. Activating an app reaches poll() at once, but CGWindowList puts the app's window in front
+// some 30-80 ms later, so a poll() in between sees the window that was in front before and took it for a new focus.
+var lastOwnFocus: CFTimeInterval = 0
+let ownFocusSettle: CFTimeInterval = 0.3
+
 // Raises this window, then activates its app: activating alone brings up the app's last used window instead.
 func focus(_ win: Win) {
     debugLog("focus \(win.id) pid=\(win.pid)")
+    lastOwnFocus = CACurrentMediaTime()
     if let element = axElement(win) { AXUIElementPerformAction(element, kAXRaiseAction as CFString) }
     NSRunningApplication(processIdentifier: win.pid)?.activate()
 }

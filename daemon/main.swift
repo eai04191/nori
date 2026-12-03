@@ -154,6 +154,9 @@ func poll() {
     defer { lastFront = sync.front }
     // Focus that came without a focusColumn: the focused window of the Space just switched to, an app brought back.
     if sync.front != lastFront, let index = sync.wins.firstIndex(where: { $0.id == sync.front }), index == focusedIndex() { warpMouse(to: sync.wins, index) }
+    if sync.front != lastFront, CACurrentMediaTime() - lastOwnFocus < ownFocusSettle {
+        debugLog("poll settling: own focus \(Int((CACurrentMediaTime() - lastOwnFocus) * 1000)) ms ago")
+    }
     if sync.front != lastFront {
         debugLog("poll front=\(sync.front.map(String.init) ?? "nil") lastFront=\(lastFront.map(String.init) ?? "nil") stripFocus=\(stripFocus[currentSpace].map(String.init) ?? "nil")")
     }
@@ -161,7 +164,8 @@ func poll() {
         debugLog("poll inserted index=\(index)")
         focusColumn(at: index)
     } else if sync.front != lastFront, let front = sync.front,
-              let index = columns.firstIndex(of: front), index != focusedIndex() {
+              let index = columns.firstIndex(of: front), index != focusedIndex(),
+              CACurrentMediaTime() - lastOwnFocus >= ownFocusSettle {
         debugLog("poll refocus \(front) (strip had \(stripFocus[currentSpace].map(String.init) ?? "nil"))")
         focusColumn(at: index)
     } else if columns != before {
