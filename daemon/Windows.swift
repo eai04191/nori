@@ -78,19 +78,28 @@ func inStripArea(_ win: Win) -> Bool {
     separateSpaces || columns.contains(win.id) || CGDisplayBounds(CGMainDisplayID()).contains(CGPoint(x: win.frame.midX, y: win.frame.midY))
 }
 
-// Mission Control shows every window scaled down, and CGWindowList gives the scaled frames then: Claude's
-// 2069 wide window was listed 793 wide. A strip synced then took those widths, laid the columns out over each other and
-// sized windows to them (a click on a window there runs settleDrop and poll). While it is open, Dock has a window of its
-// own at layer 20 over a whole display, named "Dock", and none otherwise (macOS 27.2.1, seen with the Dock hidden; the
-// Dock itself, shown, is smaller than the display, so it doesn't count). One CGWindowList read per call.
-func missionControlOpen() -> Bool {
-    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-    return list.contains { info in
-        guard info[kCGWindowOwnerName as String] as? String == "Dock", info[kCGWindowLayer as String] as? Int == 20,
-              let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
-              let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
-        return displays.contains { $0.frame == frame }
-    }
+// Mission Control shows every window scaled down, and CGWindowList gives the scaled frames then: Claude's 2069 wide
+// window was listed 793 wide, while Accessibility still gave its real size. A strip synced then took those widths, laid
+// the columns out over each other and sized windows to them (a click on a window there runs settleDrop and poll).
+// So when two or more windows already in the strip changed size in one listing, one of them is asked through
+// Accessibility: still its last size there means the list is scaled, and the strip keeps what it saw last.
+// No sign from Dock was found on macOS 27.2.1: Dock's AXExpose* notifications (yabai's way) registered but never
+// came, and Dock's full-screen window at layer 20 is there all along, only on screen with Mission Control or the Dock
+// shown. Not covered: nori started while Mission Control is open has no sizes to compare yet and takes the scaled ones.
+func framesScaled(_ live: [Win]) -> Bool {
+    let changed = live.filter { win in lastSeen[win.id].map { !sameSize($0.frame.size, win.frame.size) } ?? false }
+    guard changed.count >= 2, let win = changed.first, let last = lastSeen[win.id], let real = axSize(win) else { return false }
+    return sameSize(real, last.frame.size)
+}
+
+private func sameSize(_ a: CGSize, _ b: CGSize) -> Bool { abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1 }
+
+func axSize(_ win: Win) -> CGSize? {
+    var value: CFTypeRef?, size = CGSize.zero
+    guard let element = axElement(win),
+          AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &value) == .success, let value,
+          AXValueGetValue(value as! AXValue, .cgSize, &size) else { return nil }
+    return size
 }
 
 // Only an app's standard windows go in the strip, as in OmniWM: dialogs, floating panels, and what isn't among the

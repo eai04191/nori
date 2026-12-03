@@ -122,8 +122,10 @@ func syncColumns() -> (wins: [Win], inserted: Int?, front: UInt32?) {
     // Option+H/L focus a window of the old Space, and macOS switched back to it.
     let space = stripSpace ?? CGSGetActiveSpace(cid)
     swapStrip(to: space)
-    guard !spaceLayoutBusy, !gestureActive, !missionControlOpen() else { return (withPendingWidths(columns.compactMap { lastSeen[$0] }), nil, nil) }
+    let cached = { (withPendingWidths(columns.compactMap { lastSeen[$0] }), nil as Int?, nil as UInt32?) }
+    guard !spaceLayoutBusy, !gestureActive else { return cached() }
     let live = placeByRules(windows(on: space), on: space).filter { !movedAway.contains($0.id) }
+    guard !framesScaled(live) else { return cached() }
     let byId = Dictionary(live.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     lastSeen.merge(byId) { _, new in new }
     for win in live where originalFrames[win.id] == nil {
