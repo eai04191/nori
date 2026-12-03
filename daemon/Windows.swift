@@ -78,6 +78,21 @@ func inStripArea(_ win: Win) -> Bool {
     separateSpaces || columns.contains(win.id) || CGDisplayBounds(CGMainDisplayID()).contains(CGPoint(x: win.frame.midX, y: win.frame.midY))
 }
 
+// Mission Control shows every window scaled down, and CGWindowList gives the scaled frames then: Claude's
+// 2069 wide window was listed 793 wide. A strip synced then took those widths, laid the columns out over each other and
+// sized windows to them (a click on a window there runs settleDrop and poll). While it is open, Dock has a window of its
+// own at layer 20 over a whole display, named "Dock", and none otherwise (macOS 27.2.1, seen with the Dock hidden; the
+// Dock itself, shown, is smaller than the display, so it doesn't count). One CGWindowList read per call.
+func missionControlOpen() -> Bool {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.contains { info in
+        guard info[kCGWindowOwnerName as String] as? String == "Dock", info[kCGWindowLayer as String] as? Int == 20,
+              let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
+              let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
+        return displays.contains { $0.frame == frame }
+    }
+}
+
 // Only an app's standard windows go in the strip, as in OmniWM: dialogs, floating panels, and what isn't among the
 // app's windows at all (sheets, browser popups and bubbles, permission prompts) stay where the app puts them.
 // Asked once per window. An app that doesn't answer keeps the windows already in the strip, so a hung app doesn't lose
