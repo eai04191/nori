@@ -80,16 +80,27 @@ func inStripArea(_ win: Win) -> Bool {
 
 // Only an app's standard windows go in the strip, as in OmniWM: dialogs, floating panels, and what isn't among the
 // app's windows at all (sheets, browser popups and bubbles, permission prompts) stay where the app puts them.
-// Asked once per window. An app that doesn't answer keeps its windows in, so a hung app doesn't lose its columns.
+// Asked once per window. An app that doesn't answer keeps the windows already in the strip, so a hung app doesn't lose
+// its columns; a new window waits for an answer, asked again each poll. An app busy opening a dialog (BetterShot) may
+// not answer at once, and taken as standard then, the dialog joined the strip and the strip scrolled to it.
+// An app that never answers Accessibility at all keeps its new windows out of the strip for good: none seen so far,
+// and a window that never says what it is can't be told from a dialog.
 // ponytail: the cache keeps one entry per window ever seen; prune by the live list if that ever shows.
 private var standardWindows: [UInt32: Bool] = [:]
 
 func isStandard(_ win: Win) -> Bool {
     if let known = standardWindows[win.id] { return known }
-    guard let axWindows = axWindows(win.pid) else { return true }
+    let known = lastSeen[win.id] != nil
+    guard let axWindows = axWindows(win.pid) else {
+        debugLog("isStandard \(win.id): no AX answer, \(known ? "kept" : "waits")")
+        return known
+    }
     guard let element = axWindows.first(where: { axID($0) == win.id }) else { return false }  // asked again while it lasts
     var subrole: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole) == .success else { return true }
+    guard AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole) == .success else {
+        debugLog("isStandard \(win.id): no subrole, \(known ? "kept" : "waits")")
+        return known
+    }
     let standard = [kAXStandardWindowSubrole, "AXFullScreenWindow"].contains(subrole as? String) && canGrow(element)
     standardWindows[win.id] = standard
     return standard
