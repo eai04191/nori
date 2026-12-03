@@ -221,11 +221,11 @@ func showFloating() {
 // Windows a `floating = true` rule keeps out of the strip, above the strip's columns, so a column running into the
 // padding beside them doesn't cover them. Moving a window doesn't change the order, but activating an app brings its
 // windows up, some tens of ms after nori's focus() or later (Electron), and a column slid across the padding then
-// covers them. So while the strip moves and for a while after a focus, this checks every 30 ms, and orders them up
+// covers them. So while the strip moves and for a while after a focus, this checks every 10 ms, and orders them up
 // whenever a column is in front of one, before it slides over. Dialogs and other windows nori keeps out on its own
 // stay where their app puts them, and so does another app's window put over them by hand.
 // The check reads CGWindowList only: which windows a rule floats comes from poll() (rulePinned), as a title rule
-// may cost an Accessibility call per window, too slow for a 30 ms timer during a gesture. A window a rule floats
+// may cost an Accessibility call per window, too slow for a 10 ms timer during a gesture. A window a rule floats
 // shows up here at the first poll after it opens.
 var rulePinned: Set<UInt32> = []
 
@@ -246,7 +246,7 @@ func keepRuleFloatingAbove() {
     send(order.filter(rulePinned.contains).reversed().map { "O \($0) 1 0" })
 }
 
-// Checks now, then every 30 ms until `seconds` from now; a later call checks now too and moves the end out.
+// Checks now, then every 10 ms until `seconds` from now; a later call checks now too and moves the end out.
 // ponytail: a CGWindowList read per tick while it runs; nothing while the strip is still.
 private var keepAboveUntil: CFTimeInterval = 0
 private var keepAboveTimer: Timer?
@@ -255,7 +255,7 @@ func keepRuleFloatingAboveSoon(for seconds: CFTimeInterval = 1) {
     keepAboveUntil = max(keepAboveUntil, CACurrentMediaTime() + seconds)
     keepRuleFloatingAbove()
     guard keepAboveTimer == nil else { return }
-    keepAboveTimer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { timer in
+    keepAboveTimer = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { timer in
         keepRuleFloatingAbove()
         if CACurrentMediaTime() >= keepAboveUntil { timer.invalidate(); keepAboveTimer = nil }
     }
