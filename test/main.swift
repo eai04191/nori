@@ -361,3 +361,11 @@ assert(chords("option+o mouse5")!.map(\.key) == [31, mouseKeyBase + 5])
 assert(chords("none")!.isEmpty && chords("option+o mouse99") == nil)
 
 print("several bindings: ok")
+
+// A native tab replaces the window it was shown in: same app, same frame. Another app's window, or one elsewhere, is new.
+let tabOld = [(pid: pid_t(10), frame: CGRect(x: 479, y: 49, width: 1212, height: 1343))]
+assert(tabReplacing(pid: 10, frame: CGRect(x: 478, y: 49, width: 1212, height: 1343), removed: tabOld) == 0)
+assert(tabReplacing(pid: 11, frame: tabOld[0].frame, removed: tabOld) == nil)
+assert(tabReplacing(pid: 10, frame: CGRect(x: 900, y: 200, width: 800, height: 600), removed: tabOld) == nil)
+assert(tabReplacing(pid: 10, frame: tabOld[0].frame, removed: []) == nil)
+print("tabs: ok")

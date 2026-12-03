@@ -132,6 +132,16 @@ func syncColumns() -> (wins: [Win], inserted: Int?, front: UInt32?) {
         originalFrames[win.id] = win.frame
         readTitle(win)
     }
+    // A native tab takes the column of the tab shown before it (Tabs.swift).
+    var gone = columns.indices.filter { byId[columns[$0]] == nil && lastSeen[columns[$0]] != nil }
+    for id in byId.keys.sorted() where !columns.contains(id) {
+        let win = byId[id]!
+        let shown = gone.map { lastSeen[columns[$0]]! }.map { (pid: $0.pid, frame: $0.frame) }
+        guard let i = tabReplacing(pid: win.pid, frame: win.frame, removed: shown) else { continue }
+        if stripFocus[currentSpace] == columns[gone[i]] { stripFocus[currentSpace] = id }
+        columns[gone[i]] = id
+        gone.remove(at: i)
+    }
     columns.removeAll { byId[$0] == nil }
     // After a reboot: what was here before goes back to its place, and takes no focus.
     for id in byId.keys.sorted() where !columns.contains(id) {
