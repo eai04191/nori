@@ -110,6 +110,8 @@ func startEvents() {
         }
         pollSoon()
     }
+    // An app activated by a click or Cmd+Tab brings its windows over the floating ones; poll() doesn't run mid-gesture.
+    center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in keepRuleFloatingAboveSoon() }
     for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
                  NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification] {
         center.addObserver(forName: name, object: nil, queue: .main) { _ in pollSoon() }

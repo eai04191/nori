@@ -152,7 +152,6 @@ func poll() {
     let before = columns
     let sync = syncColumns()
     defer { lastFront = sync.front }
-    if sync.front != lastFront { keepRuleFloatingAboveSoon() }
     placeDocked()
     // Focus that came without a focusColumn: the focused window of the Space just switched to, an app brought back.
     if sync.front != lastFront, let index = sync.wins.firstIndex(where: { $0.id == sync.front }), index == focusedIndex() { warpMouse(to: sync.wins, index) }

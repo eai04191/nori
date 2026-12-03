@@ -155,6 +155,7 @@ let ownFocusSettle: CFTimeInterval = 0.3
 func focus(_ win: Win) {
     debugLog("focus \(win.id) pid=\(win.pid)")
     lastOwnFocus = CACurrentMediaTime()
+    keepRuleFloatingAboveSoon()
     if let element = axElement(win) { AXUIElementPerformAction(element, kAXRaiseAction as CFString) }
     NSRunningApplication(processIdentifier: win.pid)?.activate()
 }
@@ -217,18 +218,38 @@ func showFloating() {
     send(floating.reversed().map { "O \($0.win.id) 1 0" })  // back to front, each above all: the frontmost ends on top
 }
 
-// Windows a `floating = true` rule keeps out of the strip, above it whenever the front window changes, so a column
-// running into the padding beside them doesn't cover them. An app brings its windows up when it is activated, a few
-// tens of ms after poll() hears of it, so this runs again a little later too. Dialogs and other windows nori keeps out
-// on its own stay where their app puts them.
+// Windows a `floating = true` rule keeps out of the strip, above the strip's, so a column running into the padding
+// beside them doesn't cover them. Moving a window doesn't change the order, but activating an app brings its windows
+// up, some tens of ms after nori's focus() or later (Electron), and a column slid across the padding then covers them.
+// So while the strip moves and for a while after a focus, this checks every 30 ms and orders them up only when a window
+// in front of one overlaps it. Dialogs and other windows nori keeps out on its own stay where their app puts them.
 func keepRuleFloatingAbove() {
     let space = CGSGetActiveSpace(cid)
     let current = rules
-    let pinned = listWindows(.optionOnScreenOnly).filter {
-        $0.spaces.contains(space) && !columns.contains($0.win.id) && rule(for: $0, in: current)?.floating == true
+    let listed = listWindows(.optionOnScreenOnly).filter { $0.spaces.contains(space) }
+    let pinnedAt = listed.indices.filter { !columns.contains(listed[$0].win.id) && rule(for: listed[$0], in: current)?.floating == true }
+    guard !pinnedAt.isEmpty else { return }
+    let pinned = Set(pinnedAt.map { listed[$0].win.id })
+    let covered = pinnedAt.contains { i in
+        listed[..<i].contains { !pinned.contains($0.win.id) && $0.win.frame.intersects(listed[i].win.frame) }
     }
-    guard !pinned.isEmpty else { return }
-    send(pinned.reversed().map { "O \($0.win.id) 1 0" })
+    guard covered else { return }
+    send(pinnedAt.reversed().map { "O \(listed[$0].win.id) 1 0" })
+}
+
+// Runs keepRuleFloatingAbove every 30 ms until `seconds` from now; a later call moves the end out.
+// ponytail: a CGWindowList read per tick while it runs; nothing while the strip is still.
+private var keepAboveUntil: CFTimeInterval = 0
+private var keepAboveTimer: Timer?
+
+func keepRuleFloatingAboveSoon(for seconds: CFTimeInterval = 1) {
+    keepAboveUntil = max(keepAboveUntil, CACurrentMediaTime() + seconds)
+    guard keepAboveTimer == nil else { return }
+    keepRuleFloatingAbove()
+    keepAboveTimer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { timer in
+        keepRuleFloatingAbove()
+        if CACurrentMediaTime() >= keepAboveUntil { timer.invalidate(); keepAboveTimer = nil }
+    }
 }
 
 // Windows of a `dock` rule on the current Space, to their place in the padding (dockedFrame). Per window, like sizedTo
@@ -275,10 +296,6 @@ func placeDocked() {
     }
 }
 
-func keepRuleFloatingAboveSoon() {
-    keepRuleFloatingAbove()
-    for delay in [0.1, 0.3] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { keepRuleFloatingAbove() } }
-}
 
 // Title without Screen Recording permission, which CGWindowList needs for kCGWindowName. Current Space only.
 func axTitle(_ win: Win) -> String? {

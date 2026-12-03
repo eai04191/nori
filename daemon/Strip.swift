@@ -204,6 +204,7 @@ func stripArea() -> CGRect {
 
 // immediate: "M" moves right away (used while the finger is down). Otherwise "S" sets a target and the payload eases there.
 func layout(immediate: Bool) {
+    keepRuleFloatingAboveSoon()  // the strip moves: a column may slide over a floating window
     let wins = syncColumns().wins
     let screen = display(of: currentSpace).frame
     let area = stripArea()
