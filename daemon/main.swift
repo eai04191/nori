@@ -130,7 +130,8 @@ signal(SIGINT, SIG_IGN)
 signal(SIGTERM, SIG_IGN)
 let quitSources = [SIGINT, SIGTERM].map { sig in
     let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-    source.setEventHandler { resetOverview(); restoreWindows(); restoreSystemGestures(); exit(0) }
+    // The strip as it is now goes to strips.json first: restoreWindows sizes every window back to "frames".
+    source.setEventHandler { _ = syncColumns(); saveStrips(); resetOverview(); restoreWindows(); restoreSystemGestures(); exit(0) }
     source.resume()
     return source
 }

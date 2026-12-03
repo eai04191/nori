@@ -1,4 +1,4 @@
-// Column order and scroll of every Space, and each window's frame before nori, kept across daemon restarts in
+// Column order, scroll and column widths of every Space, and each window's frame before nori, kept across daemon restarts in
 // ~/Library/Application Support/nori/strips.json. Written after a layout that changed them, read once at start. Window
 // and Space ids last as long as the login session, so restarting the daemon (not the Mac) brings the strips back, and
 // a nori started after a crash still puts windows back on quit; ids that are gone drop out on the first sync.
@@ -60,6 +60,10 @@ func saveStrips() {
     var object = Dictionary(uniqueKeysWithValues: strips.map { (String($0.key), ["columns": $0.value.columns, "offset": $0.value.offset] as [String: Any]) })
     let open = Set(lastSeen.keys)
     object["frames"] = Dictionary(uniqueKeysWithValues: originalFrames.filter { open.contains($0.key) }.map { (String($0.key), [$0.value.minX, $0.value.minY, $0.value.width, $0.value.height]) })
+    // The width each column has now: quitting puts windows back to "frames", so a restart gives them these again.
+    let inStrips = Set(strips.values.flatMap(\.columns))
+    // A width just given (pendingWidths) wins: CGWindowList shows it a little later than this save.
+    object["widths"] = Dictionary(uniqueKeysWithValues: lastSeen.filter { inStrips.contains($0.key) }.map { (String($0.key), pendingWidths[$0.key] ?? $0.value.frame.width) })
     object["floating"] = Dictionary(uniqueKeysWithValues: floatingByHand.map { (String($0.key), $0.value) })
     object["dimmed"] = Dictionary(uniqueKeysWithValues: dimmed.map { (String($0.key), [$0.value.own, $0.value.set]) })
     object["remembered"] = rememberedStrips(strips)
@@ -97,7 +101,14 @@ func loadStrips() {
         originalFrames[id] = CGRect(x: f[0], y: f[1], width: f[2], height: f[3])
     }
     // Only windows open now: after a new login the same ids name other windows.
-    let open = Set(listWindows([]).map(\.win.id))
+    let listed = listWindows([]).map(\.win)
+    let open = Set(listed.map(\.id))
+    // The widths the columns had before the restart, unless a rule sets one; the first layout sizes them (Strip.swift).
+    let widths = object["widths"] ?? [:]
+    for win in listed {
+        guard let width = (widths[String(win.id)] as? NSNumber).map({ CGFloat($0.doubleValue) }), ruleWidth(win) == nil else { continue }
+        pendingWidths[win.id] = min(width, usableWidth)
+    }
     for (key, value) in object["floating"] ?? [:] {
         guard let id = UInt32(key), open.contains(id), let width = value as? NSNumber else { continue }
         floatingByHand[id] = CGFloat(width.doubleValue)

@@ -89,6 +89,8 @@ final class MenuActions: NSObject, NSMenuDelegate {
     }
 
     @objc func quit() {
+        _ = syncColumns()
+        saveStrips()  // the strip as it is now, before restoreWindows sizes every window back to "frames"
         resetOverview()
         restoreWindows()
         restoreSystemGestures()
