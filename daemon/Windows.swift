@@ -217,6 +217,25 @@ func showFloating() {
     send(floating.reversed().map { "O \($0.win.id) 1 0" })  // back to front, each above all: the frontmost ends on top
 }
 
+// Windows a `floating = true` rule keeps out of the strip, above it whenever the front window changes, so a column
+// running into the padding beside them doesn't cover them. An app brings its windows up when it is activated, a few
+// tens of ms after poll() hears of it, so this runs again a little later too. Dialogs and other windows nori keeps out
+// on its own stay where their app puts them.
+func keepRuleFloatingAbove() {
+    let space = CGSGetActiveSpace(cid)
+    let current = rules
+    let pinned = listWindows(.optionOnScreenOnly).filter {
+        $0.spaces.contains(space) && !columns.contains($0.win.id) && rule(for: $0, in: current)?.floating == true
+    }
+    guard !pinned.isEmpty else { return }
+    send(pinned.reversed().map { "O \($0.win.id) 1 0" })
+}
+
+func keepRuleFloatingAboveSoon() {
+    keepRuleFloatingAbove()
+    for delay in [0.1, 0.3] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { keepRuleFloatingAbove() } }
+}
+
 // Title without Screen Recording permission, which CGWindowList needs for kCGWindowName. Current Space only.
 func axTitle(_ win: Win) -> String? {
     var value: CFTypeRef?
