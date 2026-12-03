@@ -62,8 +62,11 @@ func saveStrips() {
     object["frames"] = Dictionary(uniqueKeysWithValues: originalFrames.filter { open.contains($0.key) }.map { (String($0.key), [$0.value.minX, $0.value.minY, $0.value.width, $0.value.height]) })
     // The width each column has now: quitting puts windows back to "frames", so a restart gives them these again.
     let inStrips = Set(strips.values.flatMap(\.columns))
-    // A width just given (pendingWidths) wins: CGWindowList shows it a little later than this save.
-    object["widths"] = Dictionary(uniqueKeysWithValues: lastSeen.filter { inStrips.contains($0.key) }.map { (String($0.key), pendingWidths[$0.key] ?? $0.value.frame.width) })
+    // A width just given (pendingWidths) wins: CGWindowList shows it a little later than this save. It also keeps the
+    // width of a column on a Space not shown since the start, which isn't in lastSeen yet.
+    object["widths"] = Dictionary(uniqueKeysWithValues: inStrips.compactMap { id in
+        (pendingWidths[id] ?? lastSeen[id]?.frame.width).map { (String(id), $0) }
+    })
     object["floating"] = Dictionary(uniqueKeysWithValues: floatingByHand.map { (String($0.key), $0.value) })
     object["dimmed"] = Dictionary(uniqueKeysWithValues: dimmed.map { (String($0.key), [$0.value.own, $0.value.set]) })
     object["remembered"] = rememberedStrips(strips)
@@ -104,10 +107,11 @@ func loadStrips() {
     let listed = listWindows([]).map(\.win)
     let open = Set(listed.map(\.id))
     // The widths the columns had before the restart, unless a rule sets one; the first layout sizes them (Strip.swift).
+    // Not clamped: each fit its display when it was saved. A display that got narrower since leaves it to the app.
     let widths = object["widths"] ?? [:]
     for win in listed {
         guard let width = (widths[String(win.id)] as? NSNumber).map({ CGFloat($0.doubleValue) }), ruleWidth(win) == nil else { continue }
-        pendingWidths[win.id] = min(width, usableWidth)
+        pendingWidths[win.id] = width
     }
     for (key, value) in object["floating"] ?? [:] {
         guard let id = UInt32(key), open.contains(id), let width = value as? NSNumber else { continue }

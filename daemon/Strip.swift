@@ -230,7 +230,10 @@ func layout(immediate: Bool) {
     var resized = false
     for win in wins where needsHeight(win, height) {
         let width = sizedTo[win.id] == nil ? ruleWidth(win) ?? win.frame.width : win.frame.width
-        guard abs(win.frame.height - height) >= 1 || abs(win.frame.width - width) >= 1 else {
+        // Against the width the window has, not win's: that is a pending width already (withPendingWidths), and a
+        // restored one on a window whose height fits would never be given.
+        let real = lastSeen[win.id]?.frame.width ?? win.frame.width
+        guard abs(win.frame.height - height) >= 1 || abs(real - width) >= 1 else {
             sizedTo[win.id] = (height, height)
             continue
         }
