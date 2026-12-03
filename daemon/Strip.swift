@@ -139,6 +139,7 @@ func syncColumns() -> (wins: [Win], inserted: Int?, front: UInt32?) {
         let shown = gone.map { lastSeen[columns[$0]]! }.map { (pid: $0.pid, frame: $0.frame) }
         guard let i = tabReplacing(pid: win.pid, frame: win.frame, removed: shown) else { continue }
         if stripFocus[currentSpace] == columns[gone[i]] { stripFocus[currentSpace] = id }
+        readTitle(win)  // focusColumn reads it for a window it focuses, but a tab takes the focus without one
         columns[gone[i]] = id
         gone.remove(at: i)
     }
