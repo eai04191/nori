@@ -231,9 +231,18 @@ func keepRuleFloatingAbove() {
     send(pinned.reversed().map { "O \($0.win.id) 1 0" })
 }
 
-// Windows of a `dock` rule on the current Space, to their place in the padding (dockedFrame), unless there already. Not
-// while a mouse button is down: a window being dragged would be pulled back under the pointer on every poll. It goes back
-// at the next poll after the drop. Through Accessibility, as setFrame: the app relayouts only when it resizes itself.
+// Windows of a `dock` rule on the current Space, to their place in the padding (dockedFrame). Per window, like sizedTo
+// for the strip: the frame last asked for, and the frame it had at the first poll after the app answered. A window
+// elsewhere is asked again, so one moved by hand goes back; one that refuses or clamps (a minimum width wider than the
+// padding) stays at what it took and isn't asked on every poll. Not while a mouse button is down: a window being dragged
+// would be pulled back under the pointer; it goes back at the first poll after the drop. Off the main thread, as layout()
+// does: a hung app must not stall the daemon.
+// Only the current Space's display: with "Displays have separate Spaces" on and two displays, a docked window on the
+// other one is placed when that display's Space becomes current, not before. One display here, so not worth a loop over
+// otherStrips() that would need stripArea() for each display.
+// ponytail: entries of closed windows stay, like sizedTo's; window ids are not reused within a session.
+var dockedTo: [UInt32: (asked: CGRect, answered: Bool, took: CGRect?)] = [:]
+
 func placeDocked() {
     guard NSEvent.pressedMouseButtons == 0 else { return }
     let space = CGSGetActiveSpace(cid)
@@ -244,11 +253,25 @@ func placeDocked() {
     }
     guard !docked.isEmpty else { return }
     let area = stripArea(), screen = display(of: currentSpace).frame
+    func near(_ a: CGRect, _ b: CGRect) -> Bool {
+        max(abs(a.minX - b.minX), abs(a.minY - b.minY), abs(a.width - b.width), abs(a.height - b.height)) < 1
+    }
     for (win, side) in docked {
         guard let target = dockedFrame(side, area: area, screen: screen, gap: gap) else { continue }
-        let off = max(abs(win.frame.minX - target.minX), abs(win.frame.minY - target.minY),
-                      abs(win.frame.width - target.width), abs(win.frame.height - target.height))
-        if off >= 1 { setFrame(win, target) }
+        if near(win.frame, target) {  // in place: what it took is the target, so a move by hand later is asked back
+            if dockedTo[win.id]?.asked == target { dockedTo[win.id]?.took = target }
+            continue
+        }
+        if let asked = dockedTo[win.id], asked.asked == target {
+            guard asked.answered else { continue }  // the app hasn't answered yet
+            guard let took = asked.took else { dockedTo[win.id]?.took = win.frame; continue }
+            if near(win.frame, took) { continue }
+        }
+        dockedTo[win.id] = (target, false, nil)
+        axQueue.async {
+            setFrame(win, target)
+            DispatchQueue.main.async { if dockedTo[win.id]?.asked == target { dockedTo[win.id]?.answered = true } }
+        }
     }
 }
 

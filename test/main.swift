@@ -213,6 +213,7 @@ assert(makeRule(["app": .string("Ghostty"), "width": .number(50)])?.width == 50)
 // as the strip is from the other edge.
 assert(makeRule(["app": .string("Scia"), "dock": .string("right")]).map { ($0.dock, $0.floating) } ?? (nil, false) == ("right", true))
 assert(makeRule(["app": .string("Scia"), "dock": .string("top")]) == nil)
+assert(makeRule(["app": .string("Scia"), "dock": .string("left"), "floating": .bool(false)])?.floating == true)
 let dockArea = CGRect(x: 24, y: 49, width: 2121, height: 1343), dockScreen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
 assert(dockedFrame("right", area: dockArea, screen: dockScreen, gap: 16) == CGRect(x: 2161, y: 49, width: 375, height: 1343))
 assert(dockedFrame("left", area: CGRect(x: 415, y: 49, width: 2121, height: 1343), screen: dockScreen, gap: 16) == CGRect(x: 24, y: 49, width: 375, height: 1343))

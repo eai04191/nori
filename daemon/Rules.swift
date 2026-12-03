@@ -33,10 +33,11 @@ func makeRule(_ table: [String: TOMLValue]) -> Rule? {
         case ("floating", .bool(let on)): rule.floating = on
         case ("ignore", .bool(let on)): rule.ignore = on
         case ("width", .number(let n)) where n > 0 && n <= 100: rule.width = CGFloat(n)
-        case ("dock", .string(let side)) where side == "left" || side == "right": rule.dock = side; rule.floating = true
+        case ("dock", .string(let side)) where side == "left" || side == "right": rule.dock = side
         default: return nil
         }
     }
+    if rule.dock != nil { rule.floating = true }  // after the loop: the table's keys come in no set order
     return rule.space == nil && !rule.floating && !rule.ignore && rule.width == nil ? nil : rule
 }
 
