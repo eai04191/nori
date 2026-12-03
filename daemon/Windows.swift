@@ -90,7 +90,8 @@ private var standardWindows: [UInt32: Bool] = [:]
 
 func isStandard(_ win: Win) -> Bool {
     if let known = standardWindows[win.id] { return known }
-    let known = lastSeen[win.id] != nil
+    // In a strip already: seen in one this run, or restored from strips.json after a restart (lastSeen still empty).
+    let known = lastSeen[win.id] != nil || columns.contains(win.id) || savedStrips.values.contains { $0.columns.contains(win.id) }
     guard let axWindows = axWindows(win.pid) else {
         debugLog("isStandard \(win.id): no AX answer, \(known ? "kept" : "waits")")
         return known
