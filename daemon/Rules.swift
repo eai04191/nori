@@ -5,6 +5,7 @@
 //                                                                                           floating = true
 // space: a new window of the app goes to Desktop N. floating: its windows stay out of the strip, where you put them.
 // ignore: nori neither moves nor lists its windows. width: a new window takes N % of the usable width (Strip.swift).
+// dock = "right" or "left": its windows stay out of the strip, in the padding on that side (dockedFrame), kept there.
 // app is the app's name or bundle id, any case; title a case-insensitive regular expression the window title must
 // contain. The first rule that matches a window wins; one rule can have several actions.
 // Foundation only, so `make test` compiles it: the lookups that need Cocoa are in Windows.swift.
@@ -18,6 +19,7 @@ struct Rule {
     var floating = false
     var ignore = false
     var width: CGFloat?  // percent of the usable width
+    var dock: String?  // "left" or "right"; implies floating
 }
 
 // nil for a table without app or without any action, or with a key or value that doesn't fit.
@@ -31,10 +33,22 @@ func makeRule(_ table: [String: TOMLValue]) -> Rule? {
         case ("floating", .bool(let on)): rule.floating = on
         case ("ignore", .bool(let on)): rule.ignore = on
         case ("width", .number(let n)) where n > 0 && n <= 100: rule.width = CGFloat(n)
+        case ("dock", .string(let side)) where side == "left" || side == "right": rule.dock = side; rule.floating = true
         default: return nil
         }
     }
     return rule.space == nil && !rule.floating && !rule.ignore && rule.width == nil ? nil : rule
+}
+
+// Where a docked window goes: in the padding on its side, between the strip's area (gap away from it) and the screen
+// edge, as far from the edge as the strip is from the other edge. Top and bottom are the strip's.
+// With padding-left = 24, padding-right = 415 and gap = 16, a window docked right is 375 wide, 24 from the edge.
+// nil when that leaves no room.
+func dockedFrame(_ side: String, area: CGRect, screen: CGRect, gap: CGFloat) -> CGRect? {
+    let outerLeft = area.minX - screen.minX, outerRight = screen.maxX - area.maxX
+    let (minX, maxX) = side == "right" ? (area.maxX + gap, screen.maxX - outerLeft) : (screen.minX + outerRight, area.minX - gap)
+    guard maxX - minX >= 1 else { return nil }
+    return CGRect(x: minX, y: area.minY, width: maxX - minX, height: area.height)
 }
 
 // The first rule for a window of an app with these names (name and bundle id). The title is asked for only when a

@@ -231,6 +231,27 @@ func keepRuleFloatingAbove() {
     send(pinned.reversed().map { "O \($0.win.id) 1 0" })
 }
 
+// Windows of a `dock` rule on the current Space, to their place in the padding (dockedFrame), unless there already. Not
+// while a mouse button is down: a window being dragged would be pulled back under the pointer on every poll. It goes back
+// at the next poll after the drop. Through Accessibility, as setFrame: the app relayouts only when it resizes itself.
+func placeDocked() {
+    guard NSEvent.pressedMouseButtons == 0 else { return }
+    let space = CGSGetActiveSpace(cid)
+    let current = rules
+    let docked = listWindows(.optionOnScreenOnly).compactMap { listed -> (Win, String)? in
+        guard listed.spaces.contains(space), !columns.contains(listed.win.id), let side = rule(for: listed, in: current)?.dock else { return nil }
+        return (listed.win, side)
+    }
+    guard !docked.isEmpty else { return }
+    let area = stripArea(), screen = display(of: currentSpace).frame
+    for (win, side) in docked {
+        guard let target = dockedFrame(side, area: area, screen: screen, gap: gap) else { continue }
+        let off = max(abs(win.frame.minX - target.minX), abs(win.frame.minY - target.minY),
+                      abs(win.frame.width - target.width), abs(win.frame.height - target.height))
+        if off >= 1 { setFrame(win, target) }
+    }
+}
+
 func keepRuleFloatingAboveSoon() {
     keepRuleFloatingAbove()
     for delay in [0.1, 0.3] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { keepRuleFloatingAbove() } }

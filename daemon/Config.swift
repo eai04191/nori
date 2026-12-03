@@ -132,6 +132,8 @@ move-to-space-up = "option+shift+k"
 #   floating  true: its windows stay out of the strip, where you put them
 #   ignore    true: nori doesn't move or list its windows at all
 #   width     new windows take N % of the screen width, once
+#   dock      "right" or "left": its windows stay out of the strip in the padding on that side, kept there, as far from
+#             the screen edge as the strip is from the other edge, gap away from the strip, as tall as the strip
 # Raycast, Alfred, Spotlight and LaunchBar are ignored without a rule.
 #
 # [[rule]]
@@ -206,7 +208,7 @@ func parseConfig(_ text: String) -> (values: [String: String], rules: [Rule], mo
     }
     let rules = ruleTables.keys.sorted().compactMap { i in
         let rule = makeRule(ruleTables[i]!)
-        if rule == nil { problems.append("skipping [[rule]] #\(i + 1): needs app = \"…\" and space = N, floating = true, ignore = true or width = N, with a valid title and width") }
+        if rule == nil { problems.append("skipping [[rule]] #\(i + 1): needs app = \"…\" and space = N, floating = true, ignore = true, width = N or dock = \"left\"/\"right\", with a valid title and width") }
         return rule
     }
     return (values, rules, monitors, problems)
@@ -222,7 +224,7 @@ func readConfig() -> (values: [String: String], rules: [Rule], monitors: [String
     for problem in parsed.problems { fputs("config.toml: \(problem)\n", stderr) }
     if !parsed.problems.isEmpty {
         fputs("config.toml: top level: \((numberKeys + flagKeys + choiceKeys.keys + modifierKeys + colorDefaults.keys).joined(separator: ", ")); "
-            + "[bindings]: \(bindingDefaults.keys.sorted().joined(separator: ", ")); [[rule]]: app, title, space, floating, ignore, width; "
+            + "[bindings]: \(bindingDefaults.keys.sorted().joined(separator: ", ")); [[rule]]: app, title, space, floating, ignore, width, dock; "
             + "[[monitor]]: name, \(paddingKeys.joined(separator: ", "))\n", stderr)
     }
     return parsed

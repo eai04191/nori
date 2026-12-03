@@ -209,6 +209,14 @@ print("monitor padding: ok")
 // Rules: a table needs app and an action; title must be a valid regex, width 0 < n <= 100.
 assert(makeRule(["app": .string("Safari"), "title": .string("Picture in Picture"), "floating": .bool(true)])?.title == "Picture in Picture")
 assert(makeRule(["app": .string("Ghostty"), "width": .number(50)])?.width == 50)
+// dock implies floating; only "left" and "right". The docked window fills the padding on its side, as far from the edge
+// as the strip is from the other edge.
+assert(makeRule(["app": .string("Scia"), "dock": .string("right")]).map { ($0.dock, $0.floating) } ?? (nil, false) == ("right", true))
+assert(makeRule(["app": .string("Scia"), "dock": .string("top")]) == nil)
+let dockArea = CGRect(x: 24, y: 49, width: 2121, height: 1343), dockScreen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+assert(dockedFrame("right", area: dockArea, screen: dockScreen, gap: 16) == CGRect(x: 2161, y: 49, width: 375, height: 1343))
+assert(dockedFrame("left", area: CGRect(x: 415, y: 49, width: 2121, height: 1343), screen: dockScreen, gap: 16) == CGRect(x: 24, y: 49, width: 375, height: 1343))
+assert(dockedFrame("right", area: CGRect(x: 24, y: 49, width: 2512, height: 1343), screen: dockScreen, gap: 16) == nil)
 assert(makeRule(["app": .string("Ghostty")]) == nil && makeRule(["app": .string("X"), "title": .string("("), "ignore": .bool(true)]) == nil)
 assert(makeRule(["app": .string("X"), "width": .number(0)]) == nil && makeRule(["app": .string("X"), "width": .number(101)]) == nil)
 
