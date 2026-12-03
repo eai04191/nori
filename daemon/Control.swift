@@ -159,6 +159,7 @@ func publishSoon() {
 }
 
 func handle(_ args: [String]) -> String {
+    debugLog("control \(args.joined(separator: " "))")
     // --instant on any focus: Spaces switch without the slide, windows move without the ease.
     let instant = args.contains("--instant")
     let args = args.filter { $0 != "--instant" }

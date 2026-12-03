@@ -148,6 +148,7 @@ func setFrame(_ win: Win, _ frame: CGRect) -> CGSize? {
 
 // Raises this window, then activates its app: activating alone brings up the app's last used window instead.
 func focus(_ win: Win) {
+    debugLog("focus \(win.id) pid=\(win.pid)")
     if let element = axElement(win) { AXUIElementPerformAction(element, kAXRaiseAction as CFString) }
     NSRunningApplication(processIdentifier: win.pid)?.activate()
 }
