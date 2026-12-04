@@ -374,25 +374,30 @@ func restIfFocusedWidthChanged(_ wins: [Win], _ strip: Scroll) {
 
 // A window just shown can end up with less width than asked: Scia's media viewer, still opening, answered 2121 and
 // then went back to 1764, yet takes 2121 from a later ask. needsHeight only looks at the height, so nothing asked
-// again. So the width is checked once the app has settled, against CGWindowList (lastSeen; the wins of syncColumns
-// carry the width asked), and asked once more; a window that has a maximum width stays at what it took then.
+// again. So the width is checked every 0.1 s for a second, against CGWindowList (lastSeen; the wins of syncColumns
+// carry the width asked), and asked again at once, without an animation, until the window has it; a window that has
+// a maximum width stays at what it took. Checked soon and often, as the content moves when the window widens.
 var widthAskedAgain: Set<UInt32> = []
 
 func askWidthAgain(_ id: UInt32, _ width: CGFloat) {
     guard widthAskedAgain.insert(id).inserted else { return }
+    checkWidth(id, width, tries: 10)
+}
+
+private func checkWidth(_ id: UInt32, _ width: CGFloat, tries: Int) {
     let space = currentSpace
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-        guard space == currentSpace else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+        guard space == currentSpace, tries > 0 else { return }
         let wins = syncColumns().wins
-        guard let index = wins.firstIndex(where: { $0.id == id }), let real = lastSeen[id]?.frame.width,
-              abs(real - width) >= 1 else { return }
-        var win = wins[index]
-        win.frame.size.width = real  // resizeFocused does nothing for a window it takes to have the width already
-        if index == focusedIndex() { resizeFocused(win, at: index, to: width); return }
+        guard let win = wins.first(where: { $0.id == id }), let real = lastSeen[id]?.frame.width else { return }
+        guard abs(real - width) >= 1 else { return }
         pendingWidths[id] = width
         axQueue.async {
             _ = setFrame(win, CGRect(origin: win.frame.origin, size: CGSize(width: width, height: win.frame.height)))
-            DispatchQueue.main.async { layout(immediate: false) }
+            DispatchQueue.main.async {
+                layout(immediate: false)
+                checkWidth(id, width, tries: tries - 1)
+            }
         }
     }
 }
