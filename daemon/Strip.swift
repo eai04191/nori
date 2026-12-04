@@ -240,7 +240,7 @@ func layout(immediate: Bool) {
     drawBorders(wins)
     saveStrips()
     publishSoon()
-    var resized = false
+    var resized = false, narrowedOffLeft = false
     let space = currentSpace
     for win in wins where needsHeight(win, height) {
         let width = sizedTo[win.id] == nil ? ruleWidth(win) ?? win.frame.width : win.frame.width
@@ -254,6 +254,7 @@ func layout(immediate: Bool) {
         sizedTo[win.id] = (height, nil)
         pendingWidths[win.id] = width
         let x = realX(win.frame.minX, width: width)
+        if x + width <= displaysMinX() && width < real - 1 { narrowedOffLeft = true }  // setFrame waits for it (Windows.swift)
         axQueue.async {  // off the main thread: a hung app must not stall the strip
             let took = setFrame(win, CGRect(x: x, y: top, width: width, height: height))
             // No answer: the height it had counts as taken, so a hung app isn't asked on every layout.
@@ -267,10 +268,14 @@ func layout(immediate: Bool) {
     }
     // An app that resizes may commit its frame at the position it last knew; put it back in its column.
     if resized {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+        let putBack = {
             refreshDisplays()
             if otherStrips().contains(space) { onStrip(space) { layout(immediate: false) } } else { layout(immediate: false) }
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: putBack)
+        // A window narrowed left of the screen gets its last position after waits that outlast the 0.2 s, and macOS stops
+        // it at the screen's edge: put it back once the queue is through. Only then, as a hung app would hold this back.
+        if narrowedOffLeft { axQueue.async { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: putBack) } }
     }
 }
 

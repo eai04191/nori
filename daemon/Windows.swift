@@ -189,8 +189,8 @@ private func narrowOffLeft(_ element: AXUIElement, to width: CGFloat, target: CG
 }
 private let narrowSettle: UInt32 = 250_000  // µs
 
-// The left edge of the leftmost display, in CG coordinates. Off the main thread, so not from `displays`.
-private func displaysMinX() -> CGFloat {
+// The left edge of the leftmost display, in CG coordinates. Read off the main thread too, so not from `displays`.
+func displaysMinX() -> CGFloat {
     var count: UInt32 = 0
     guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return 0 }
     var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
