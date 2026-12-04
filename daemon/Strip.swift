@@ -224,6 +224,7 @@ func layout(immediate: Bool) {
     let top = area.minY, height = area.height, centerX = area.midX
     let strip = scroll(wins), bounds = strip.bounds
     columnCenters = strip.centers
+    if !immediate { restIfFocusedWidthChanged(wins, strip) }
     let clamped = min(max(bounds.lowerBound, stripOffset), bounds.upperBound)
     // Finger down: past the first or last column the strip stretches like rubber; the lift snaps it back.
     // Otherwise the offset is clamped for good.
@@ -254,7 +255,9 @@ func layout(immediate: Bool) {
         axQueue.async {  // off the main thread: a hung app must not stall the strip
             let took = setFrame(win, CGRect(x: x, y: top, width: width, height: height))
             // No answer: the height it had counts as taken, so a hung app isn't asked on every layout.
-            DispatchQueue.main.async { if sizedTo[win.id]?.height == height { sizedTo[win.id]?.took = took?.height ?? win.frame.height } }
+            DispatchQueue.main.async {
+                if sizedTo[win.id]?.height == height { sizedTo[win.id]?.took = took?.height ?? win.frame.height }
+            }
         }
         resized = true
     }
@@ -350,6 +353,22 @@ func focusColumn(at index: Int, offset: CGFloat? = nil) {
     focus(wins[i])
     readTitle(wins[i])
     warpMouse(to: wins, i)
+}
+
+// The focused column's width as of the last layout. focusColumn puts the strip where the window rests at the width it
+// has then, but a new window gets its width (a `width` rule, a restored one) only in the layout after, and an app may
+// take another width than asked: at the old rest, a wider window ran past the strip into the padding, over a docked
+// window. So when the focused column's width changes, the strip goes to where it rests at the new width.
+var focusedWidth: (id: UInt32, width: CGFloat)?
+
+func restIfFocusedWidthChanged(_ wins: [Win], _ strip: Scroll) {
+    let index = focusedIndex()
+    guard wins.indices.contains(index) else { focusedWidth = nil; return }
+    let win = wins[index]
+    if let last = focusedWidth, last.id == win.id, abs(last.width - win.frame.width) >= 1 {
+        stripOffset = strip.rest(index, from: stripOffset, previous: nil)
+    }
+    focusedWidth = (win.id, win.frame.width)
 }
 
 // Where column i's window comes to rest.
