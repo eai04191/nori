@@ -373,3 +373,14 @@ assert(tabReplacing(pid: 11, frame: tabOld[0].frame, removed: tabOld) == nil)
 assert(tabReplacing(pid: 10, frame: CGRect(x: 900, y: 200, width: 800, height: 600), removed: tabOld) == nil)
 assert(tabReplacing(pid: 10, frame: tabOld[0].frame, removed: []) == nil)
 print("tabs: ok")
+
+// A strip whose room changes keeps each column's share of it: halves stay halves, a full width stays full, nothing gets
+// wider than the room. With no room seen before, a width only keeps within the room.
+assert(widthForRoom(1052, from: 2121, to: 1361, gap: 16) == 672)  // (1361 + 16) / 2 - 16
+assert(widthForRoom(2121, from: 2121, to: 1361, gap: 16) == 1361)
+assert(widthForRoom(1361, from: 1361, to: 2121, gap: 16) == 2121)
+assert(widthForRoom(3000, from: 1361, to: 2121, gap: 16) == 2121)
+assert(widthForRoom(1800, from: nil, to: 1361, gap: 16) == 1361)
+assert(widthForRoom(800, from: nil, to: 1361, gap: 16) == 800)
+assert(widthForRoom(800, from: 1361, to: 1361.4, gap: 16) == 800)
+print("room: ok")

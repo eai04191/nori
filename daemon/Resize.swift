@@ -21,6 +21,36 @@ func withPendingWidths(_ wins: [Win]) -> [Win] {
     }
 }
 
+// Per Space, the room its strip had at its last layout and the widths its columns had then. When the display's size
+// changes (screen sharing at another resolution, a display set to another scale), macOS cuts the windows to the new
+// screen before nori hears of it, so the columns are sized again from these, not from what the windows have now.
+private var stripRooms: [UInt64: (room: CGFloat, widths: [UInt32: CGFloat])] = [:]
+
+// The strip's columns, each given the width widthForRoom says for the room the strip has now (Room.swift). Only when
+// the room changed, or on the strip's first layout since nori started (a restart brings back the widths of the last
+// run, which may be wider than this display): a window wider than the room by its own minimum size is asked once,
+// not on every layout. A column a rule sizes is sized again by the rule, from the new room.
+func fitToRoom(_ wins: [Win]) -> [Win] {
+    let room = usableWidth, before = stripRooms[currentSpace]
+    let changed = before.map { abs($0.room - room) >= 1 } ?? true
+    if changed {
+        for win in wins {
+            if ruleWidth(win) != nil { sizedTo[win.id] = nil; continue }
+            let width = widthForRoom(before?.widths[win.id] ?? win.frame.width, from: before?.room, to: room, gap: gap)
+            if let full = widthBeforeFull[win.id] {
+                widthBeforeFull[win.id] = widthForRoom(full, from: before?.room, to: room, gap: gap)
+            }
+            guard abs(width - win.frame.width) >= 1 else { continue }
+            pendingWidths[win.id] = width
+            sizedTo[win.id] = nil  // the layout gives it the width
+            widthChecks[win.id] = nil  // and checks this one, not a width asked before
+        }
+    }
+    let fitted = changed ? withPendingWidths(wins) : wins
+    stripRooms[currentSpace] = (room, Dictionary(fitted.map { ($0.id, $0.frame.width) }, uniquingKeysWith: { a, _ in a }))
+    return fitted
+}
+
 // The window's own frame. CGWindowList's has the stretch in it.
 @_silgen_name("CGSGetWindowBounds") func CGSGetWindowBounds(_ cid: Int32, _ wid: UInt32, _ frame: UnsafeMutablePointer<CGRect>) -> Int32
 

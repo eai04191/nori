@@ -107,7 +107,7 @@ func loadStrips() {
     let listed = listWindows([]).map(\.win)
     let open = Set(listed.map(\.id))
     // The widths the columns had before the restart, unless a rule sets one; the first layout sizes them (Strip.swift).
-    // Not clamped: each fit its display when it was saved. A display that got narrower since leaves it to the app.
+    // Not clamped here: the strip's first layout keeps them within its room (fitToRoom, Resize.swift).
     let widths = object["widths"] ?? [:]
     for win in listed {
         guard let width = (widths[String(win.id)] as? NSNumber).map({ CGFloat($0.doubleValue) }), ruleWidth(win) == nil else { continue }

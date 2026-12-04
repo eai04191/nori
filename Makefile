@@ -76,7 +76,7 @@ version:  # app/Info.plist's version, which a push to main releases (.github/wor
 	@plutil -extract CFBundleShortVersionString raw app/Info.plist
 
 test: | $(BUILD)
-	swiftc daemon/TOML.swift daemon/Scroll.swift daemon/Displays.swift daemon/Rules.swift daemon/Config.swift daemon/Loader.swift daemon/Restore.swift daemon/Tabs.swift test/main.swift -o $(BUILD)/test && $(BUILD)/test
+	swiftc daemon/TOML.swift daemon/Scroll.swift daemon/Displays.swift daemon/Rules.swift daemon/Config.swift daemon/Loader.swift daemon/Restore.swift daemon/Tabs.swift daemon/Room.swift test/main.swift -o $(BUILD)/test && $(BUILD)/test
 	clang test/payload.c -o $(BUILD)/test-payload && $(BUILD)/test-payload
 
 clean:
