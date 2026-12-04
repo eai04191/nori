@@ -413,7 +413,8 @@ assert(widthForRoom(800, from: 1361, to: 1361.4, gap: 16) == 800)
 print("room: ok")
 
 // The window a click reaches: the frontmost on screen whose frame holds the point, at any layer, so a menu or a floating
-// window over a strip window is the one hit. Dock's windows (the payload's borders) and invisible ones don't count.
+// window over a strip window is the one hit. Dock's windows (the payload's borders), Window Server's (the cursor) and
+// invisible ones don't count.
 func listed(_ id: Int, _ layer: Int, _ frame: CGRect, owner: String = "App", alpha: Double = 1) -> [String: Any] {
     [kCGWindowNumber as String: id as NSNumber, kCGWindowLayer as String: layer as NSNumber, kCGWindowOwnerName as String: owner,
      kCGWindowAlpha as String: alpha as NSNumber, kCGWindowBounds as String: frame.dictionaryRepresentation as NSDictionary]
@@ -425,5 +426,6 @@ assert(frontWindow(at: CGPoint(x: 900, y: 600), in: [menuWin, stripWin]) == 1)  
 assert(frontWindow(at: CGPoint(x: 900, y: 80), in: [listed(3, 0, CGRect(x: 850, y: 50, width: 100, height: 100)), stripWin]) == 3)
 assert(frontWindow(at: CGPoint(x: 900, y: 80), in: [listed(4, 0, CGRect(x: 790, y: 14, width: 520, height: 1320), owner: "Dock"), stripWin]) == 1)
 assert(frontWindow(at: CGPoint(x: 900, y: 80), in: [listed(5, 25, CGRect(x: 0, y: 0, width: 2560, height: 1440), alpha: 0), stripWin]) == 1)
+assert(frontWindow(at: CGPoint(x: 900, y: 80), in: [listed(6, 2147483630, CGRect(x: 895, y: 75, width: 28, height: 40), owner: "Window Server"), stripWin]) == 1)
 assert(frontWindow(at: CGPoint(x: 100, y: 80), in: [menuWin, stripWin]) == nil)
 print("front window: ok")
