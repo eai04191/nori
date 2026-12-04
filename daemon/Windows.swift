@@ -200,6 +200,9 @@ func displaysMinX() -> CGFloat {
 
 // Position first: macOS stops a growing window at the right and bottom of the screen, going by where the app thinks the
 // window is, and the payload's moves don't tell it. Position again last: an app may keep a window on screen by moving it as it grows.
+// The last position waits for the app to take the size: Firefox applies a frame some 0.25 s after AX returns, and works from
+// the frame it last applied, so a position asked before that took it back to its old size (a 1023 pt Firefox asked for 811
+// stayed 1023; waiting, it took 811). AX reads back the size asked at once, so the wait goes by WindowServer's frame.
 // Returns the size the app took (it may clamp), or nil if it didn't answer.
 @discardableResult
 func setFrame(_ win: Win, _ frame: CGRect) -> CGSize? {
@@ -209,12 +212,22 @@ func setFrame(_ win: Win, _ frame: CGRect) -> CGSize? {
     AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, position)
     let narrowed = narrowOffLeft(element, to: size.width, target: CGRect(origin: origin, size: size))
     AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, axSize)
-    if narrowed { usleep(narrowSettle) }
+    if narrowed { usleep(narrowSettle) } else { awaitSize(win.id, size) }
     AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, position)
     var taken: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &taken) == .success, let taken,
           AXValueGetValue(taken as! AXValue, .cgSize, &size) else { return nil }
     return size
+}
+
+// Until WindowServer has the window at `size`, for at most narrowSettle: an app that clamps the size (its minimum) waits it out.
+private func awaitSize(_ id: UInt32, _ size: CGSize) {
+    let end = CACurrentMediaTime() + Double(narrowSettle) / 1_000_000
+    var frame = CGRect.zero
+    while CGSGetWindowBounds(cid, id, &frame) == 0, abs(frame.width - size.width) >= 1 || abs(frame.height - size.height) >= 1,
+          CACurrentMediaTime() < end {
+        usleep(10_000)
+    }
 }
 
 // When focus() last ran. Activating an app reaches poll() at once, but CGWindowList puts the app's window in front
@@ -398,3 +411,4 @@ func focusedWindowID() -> UInt32? {
           let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
     return axID(value as! AXUIElement)
 }
+
