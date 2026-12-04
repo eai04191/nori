@@ -269,8 +269,8 @@ static void place(CFTypeRef transaction, uint32_t wid, CGPoint p, double lo, dou
 }
 
 // Width animations ("R"). The window is stretched by a transform from its real width to the drawn one, which eases
-// to `goal`; the real window is kept centered on cx by a move in the same transaction. Once settled its left edge is
-// where it lands, the same picture: the daemon then sets AXPosition before AXSize (setFrame), and that moves nothing.
+// to `goal` centered on cx; the real window is at the left edge it lands on from the start (stretch_place). Once
+// settled the daemon sets AXPosition there before AXSize (setFrame), and that moves nothing.
 // While the stretch eases, the real width is not read back: guessing it from SLSGetWindowBounds then made the stretch
 // run away and the window land off center. The app keeps its width until the stretch settles; then the daemon
 // resizes it and says so with "W", and the stretch is dropped. Once settled, the window's own width is watched too
@@ -757,6 +757,31 @@ static void step_layout(double dt)
     CFRelease(region);
 }
 
+// Puts a stretch in `transaction`: the real window at the left edge it lands on (its goal centered on cx_goal), and a
+// transform that draws it `drawn` wide, centered on cx. The window is moved behind its app's back, and an app learns of
+// that some 100 ms later: Firefox resized before then took the size from the place it knew and jumped back there. Put
+// there from the start, the app has caught up by the time the stretch settles and the daemon resizes it.
+static void stretch_place(CFTypeRef transaction, resize_t *r, double y)
+{
+    double s = r->drawn / r->real;
+    double land = r->cx_goal - r->goal / 2, left = r->cx - r->drawn / 2;
+    SLSTransactionMoveWindowWithGroup(transaction, r->wid, CGPointMake(land, y));
+    // Screen -> window matrix, origin at the window's top-left (docs/WINDOWSERVER.md): x scaled about the window's
+    // left edge, then shifted to where it is drawn.
+    double m[16] = { 1 / s, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  (land - left) / s, 0, 0, 1 };
+    SLSTransactionSetWindowTransform3D(transaction, r->wid, m);
+}
+
+// A settled stretch, drawn at its goal from the real width the window has now, in a transaction of its own right away.
+static void restretch(resize_t *r, int cid, CGRect b)
+{
+    CFTypeRef transaction = SLSTransactionCreate(cid);
+    if (!transaction) return;
+    stretch_place(transaction, r, b.origin.y);
+    SLSTransactionCommit(transaction, 0);
+    CFRelease(transaction);
+}
+
 // Drops a settled stretch whose app has the goal width now, recentered, in a transaction of its own right away.
 // from_bounds: take the real width from the window's bounds (the app's resize shows there the frame it lands, see
 // tick); otherwise it was just set from "W". Returns true if dropped: the entry is gone, resizes[i] is another one.
@@ -765,8 +790,15 @@ static bool finish_resize(int i, int cid, bool from_bounds)
     resize_t *r = &resizes[i];
     CGRect b;
     if (fabs(r->goal - r->drawn) >= 0.5 || SLSGetWindowBounds(cid, r->wid, &b) != kCGErrorSuccess) return false;
-    if (from_bounds && fabs(b.size.width - r->real) >= 1) r->real = b.size.width;
-    if (fabs(r->real - r->goal) >= 1) return false;
+    bool changed = from_bounds && fabs(b.size.width - r->real) >= 1;
+    if (changed) r->real = b.size.width;
+    if (fabs(r->real - r->goal) >= 1) {
+        // An app that takes the goal over a few frames (Firefox: 1225, 1156, 1093, 1090, 1089 within ~70 ms): each of
+        // its widths is stretched to the goal at once, not at the next tick, where a frame drew it under the stretch
+        // for the width before and the window's drawn width shook.
+        if (changed) restretch(r, cid, b);
+        return false;
+    }
     CFTypeRef transaction = SLSTransactionCreate(cid);
     if (!transaction) return false;
     double identity[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
@@ -881,13 +913,13 @@ static void tick(double frame)
             r.notified = true;
             notify_daemon("payload\tresize-settled\t%u\t%.1f\n", r.wid, r.goal);
         }
-        double s = done ? 1 : r.drawn / r.real;
-        bool landing = settled && !done;
-        SLSTransactionMoveWindowWithGroup(transaction, r.wid, CGPointMake(r.cx - (landing ? r.drawn : r.real) / 2, b.origin.y));
-        // Screen -> window matrix, origin at the window's top-left (docs/WINDOWSERVER.md): x scaled about the center,
-        // or about the left edge once landing.
-        double m[16] = { 1 / s, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  landing ? 0 : r.real / 2 * (1 - 1 / s), 0, 0, 1 };
-        SLSTransactionSetWindowTransform3D(transaction, r.wid, m);
+        if (done) {
+            double identity[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+            SLSTransactionMoveWindowWithGroup(transaction, r.wid, CGPointMake(r.cx - r.real / 2, b.origin.y));
+            SLSTransactionSetWindowTransform3D(transaction, r.wid, identity);
+        } else {
+            stretch_place(transaction, &r, b.origin.y);
+        }
         border_t *border = border_for(r.wid);
         if (border) border_to(transaction, border, CGRectMake(r.cx - r.drawn / 2, b.origin.y, r.drawn, b.size.height));
         if (!done) resizes[kept++] = r;
