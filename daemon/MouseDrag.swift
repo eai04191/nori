@@ -48,7 +48,7 @@ func startMouseDrag() {
             switch type {
             case .leftMouseDown, .rightMouseDown:
                 let state = tapState
-                guard !state.overviewOpen, !state.passthrough, event.flags.intersection(chordModifiers) == state.mouseModifier,
+                guard !state.overviewOpen, state.passthrough == nil, event.flags.intersection(chordModifiers) == state.mouseModifier,
                       DispatchQueue.main.sync(execute: { grab(type, at: p) }) else { return Unmanaged.passUnretained(event) }
                 dragging = true
                 return nil

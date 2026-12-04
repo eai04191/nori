@@ -65,14 +65,16 @@ let tap = CGEvent.tapCreate(
             return nil
         }
         // A passthrough app in front (Rules.swift) gets nori's keys and bound buttons, unless the overview is open.
-        let passing = state.passthrough && !state.overviewOpen
+        let passing = state.overviewOpen ? nil : state.passthrough
         if type == .keyDown, let number = desktopNumber(for: event) {
-            if takeDesktopPass() || passing { return Unmanaged.passUnretained(event) }
+            if takeDesktopPass() { return Unmanaged.passUnretained(event) }
+            // Let through, the press would be the system's "Switch to Desktop N" here, as nori's own are: to the app alone.
+            if let pid = passing { event.copy()?.postToPid(pid); return nil }
             if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { onMain { switchSpaceAnimated(toDesktop: number) } }
             return nil
         }
         if type == .keyDown || type == .otherMouseDown, let name = boundAction(event, in: state.chords) {  // [bindings] → Actions.swift
-            if passing { return Unmanaged.passUnretained(event) }
+            if passing != nil { return Unmanaged.passUnretained(event) }
             if type == .otherMouseDown { swallowedButtons.insert(event.getIntegerValueField(.mouseEventButtonNumber)) }
             if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 || !noRepeat.contains(name) { onMain { actions[name]?() } }
             return nil
