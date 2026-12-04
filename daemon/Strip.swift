@@ -363,23 +363,25 @@ func focusColumn(at index: Int, offset: CGFloat? = nil) {
 // take another width than asked: at the old rest, a wider window ran past the strip into the padding, over a docked
 // window. So when the focused column's width changes, the strip goes to where it rests at the new width. By Space,
 // as layoutAll lays out every display's strip in turn.
-var focusedWidths: [UInt64: (id: UInt32, width: CGFloat, center: CGFloat)] = [:]
+var focusedWidths: [UInt64: (id: UInt32, width: CGFloat, center: CGFloat, order: [UInt32])] = [:]
 
 // The same when the column moved in the strip with its width kept: the room changed (fitToRoom) and the other
 // columns got new widths, or another column took another width than it had, as windows settling after a start do.
 // The column sat where it rests; after such a change the strip still pointed at its old place, and the column ran
-// past the strip into the padding (a window that keeps its width, such as Firefox at times, was focused).
+// past the strip into the padding (a window that keeps its width, such as Firefox at times, was focused). Only with
+// the columns in the same order: a swap (move-left/right, a drag), a new or a closed column moves it too, and those
+// place the strip themselves (focusColumn), or keep it still on purpose (a drag's neighbour eases into the freed slot).
 func restIfFocusedWidthChanged(_ wins: [Win], _ strip: Scroll, roomChanged: Bool) {
     let index = focusedIndex()
     guard wins.indices.contains(index) else { focusedWidths[currentSpace] = nil; return }
     let win = wins[index]
     let moved = focusedWidths[currentSpace].map {
-        $0.id == win.id && (abs($0.width - win.frame.width) >= 1 || abs($0.center - strip.centers[index]) >= 1)
+        $0.id == win.id && (abs($0.width - win.frame.width) >= 1 || ($0.order == columns && abs($0.center - strip.centers[index]) >= 1))
     } ?? false
     if roomChanged || moved {
         stripOffset = strip.rest(index, from: stripOffset, previous: nil)
     }
-    focusedWidths[currentSpace] = (win.id, win.frame.width, strip.centers[index])
+    focusedWidths[currentSpace] = (win.id, win.frame.width, strip.centers[index], columns)
 }
 
 // A window just shown can end up with less width than asked: Scia's media viewer, still opening, answered 2121 and
