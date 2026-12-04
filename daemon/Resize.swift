@@ -35,15 +35,22 @@ func fitToRoom(_ wins: [Win]) -> [Win] {
     let changed = before.map { abs($0.room - room) >= 1 } ?? true
     if changed {
         for win in wins {
-            if ruleWidth(win) != nil { sizedTo[win.id] = nil; continue }
-            let width = widthForRoom(before?.widths[win.id] ?? win.frame.width, from: before?.room, to: room, gap: gap)
             if let full = widthBeforeFull[win.id] {
                 widthBeforeFull[win.id] = widthForRoom(full, from: before?.room, to: room, gap: gap)
             }
+            if ruleWidth(win) != nil { sizedTo[win.id] = nil; continue }
+            let width = widthForRoom(before?.widths[win.id] ?? win.frame.width, from: before?.room, to: room, gap: gap)
             guard abs(width - win.frame.width) >= 1 else { continue }
             pendingWidths[win.id] = width
+            widthChecks[win.id] = nil  // the width checked from now on is this one, not a width asked before
+            // A resize by hand still easing: it gives this width when it settles, and the payload eases to it.
+            if resizeWorkFor?.window == win.id {
+                resizeWorkFor?.width = width
+                resizeTarget?.width = width
+                send(["R \(win.id) \(width)"])
+                continue
+            }
             sizedTo[win.id] = nil  // the layout gives it the width
-            widthChecks[win.id] = nil  // and checks this one, not a width asked before
         }
     }
     let fitted = changed ? withPendingWidths(wins) : wins
@@ -60,12 +67,16 @@ let axQueue = DispatchQueue(label: "nori.ax", qos: .userInteractive)
 let resizeSettle = 0.8
 var resizeWork: DispatchWorkItem?
 var resizeWorkFor: (window: UInt32, width: CGFloat)?
+// The width the pending resize gives, read when it runs: a strip whose room changes meanwhile retargets it (fitToRoom).
+final class ResizeTarget { var width: CGFloat; init(_ width: CGFloat) { self.width = width } }
+var resizeTarget: ResizeTarget?
 
 // Main thread. Runs the pending AX resize once, whichever comes first: the payload's word or the fallback.
 func runResize(_ work: DispatchWorkItem) {
     guard resizeWork === work else { return }
     resizeWork = nil
     resizeWorkFor = nil
+    resizeTarget = nil
     axQueue.async(execute: work)
 }
 
@@ -139,7 +150,9 @@ func resizeFocused(_ win: Win, at index: Int, to width: CGFloat) {
     send(["R \(win.id) \(width)"])  // before the layout, so its S for this window moves the resize's center
     layout(immediate: false)
     resizeWork?.cancel()  // repeated presses: the app relayouts once, after the last
+    let target = ResizeTarget(width)
     let work = DispatchWorkItem {
+        let width = target.width
         // Where the window really is: settled, the payload has it at the left edge it lands on, so the app is told
         // that and nothing moves. An AXSize alone stopped at the screen's right edge, going by the old place.
         var real = win.frame
@@ -156,5 +169,6 @@ func resizeFocused(_ win: Win, at index: Int, to width: CGFloat) {
     }
     resizeWork = work
     resizeWorkFor = (win.id, width)
+    resizeTarget = target
     DispatchQueue.main.asyncAfter(deadline: .now() + resizeSettle) { runResize(work) }
 }

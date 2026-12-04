@@ -258,6 +258,7 @@ func layout(immediate: Bool) {
             // No answer: the height it had counts as taken, so a hung app isn't asked on every layout.
             DispatchQueue.main.async {
                 if sizedTo[win.id]?.height == height { sizedTo[win.id]?.took = took?.height ?? win.frame.height }
+                tookWidth(win.id, asked: width, took: took)
                 askWidthAgain(win.id, width, on: space)
             }
         }
@@ -381,6 +382,13 @@ func restIfFocusedWidthChanged(_ wins: [Win], _ strip: Scroll) {
 // window widens. On the strip of the Space it was asked on, whichever display has focus. A resize asked after this
 // (resizeFocused) ends the checks, so they don't take the window back to the width asked first.
 var widthAskedAgain: Set<UInt32> = []
+
+// An app that keeps a window wider or narrower than asked (its minimum or maximum width): the strip makes room for the
+// width it took, not the one asked, unless another width was asked since.
+func tookWidth(_ id: UInt32, asked width: CGFloat, took: CGSize?) {
+    guard let took, abs(took.width - width) >= 1, pendingWidths[id] == width else { return }
+    pendingWidths[id] = took.width
+}
 var widthChecks: [UInt32: CGFloat] = [:]  // the width each window is being checked for
 
 func askWidthAgain(_ id: UInt32, _ width: CGFloat, on space: UInt64) {
@@ -412,8 +420,9 @@ private func checkWidth(_ id: UInt32, _ width: CGFloat, on space: UInt64, tries:
             return
         }
         axQueue.async {
-            _ = setFrame(win, CGRect(origin: win.frame.origin, size: CGSize(width: width, height: win.frame.height)))
+            let took = setFrame(win, CGRect(origin: win.frame.origin, size: CGSize(width: width, height: win.frame.height)))
             DispatchQueue.main.async {
+                tookWidth(id, asked: width, took: took)
                 if space == currentSpace { layout(immediate: false) } else if otherStrips().contains(space) { onStrip(space) { layout(immediate: false) } }
                 checkWidth(id, width, on: space, tries: tries - 1)
             }
