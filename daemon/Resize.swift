@@ -30,7 +30,7 @@ private var stripRooms: [UInt64: (room: CGFloat, widths: [UInt32: CGFloat])] = [
 // the room changed, or on the strip's first layout since nori started (a restart brings back the widths of the last
 // run, which may be wider than this display): a window wider than the room by its own minimum size is asked once,
 // not on every layout. A column a rule sizes is sized again by the rule, from the new room.
-func fitToRoom(_ wins: [Win]) -> [Win] {
+func fitToRoom(_ wins: [Win]) -> (wins: [Win], roomChanged: Bool) {
     let room = usableWidth, before = stripRooms[currentSpace]
     let changed = before.map { abs($0.room - room) >= 1 } ?? true
     if changed {
@@ -55,7 +55,7 @@ func fitToRoom(_ wins: [Win]) -> [Win] {
     }
     let fitted = changed ? withPendingWidths(wins) : wins
     stripRooms[currentSpace] = (room, Dictionary(fitted.map { ($0.id, $0.frame.width) }, uniquingKeysWith: { a, _ in a }))
-    return fitted
+    return (fitted, changed)
 }
 
 // The window's own frame. CGWindowList's has the stretch in it.
