@@ -165,6 +165,39 @@ func axID(_ element: AXUIElement) -> CGWindowID? {
 
 func axElement(_ win: Win) -> AXUIElement? { axWindows(win.pid)?.first { axID($0) == win.id } }
 
+// Left of the displays, macOS keeps a window's right edge on screen: a position further left stops there. Narrowed from
+// there, keeping its left edge, the window would take that edge off the screen, so macOS keeps it wider (a 1977 pt Firefox
+// asked for 1001 took 1961) and the strip would take that for the app's minimum. Such a window is narrowed with its right
+// edge where macOS keeps it; the position after the size moves it on. Each step waits for the app to take the one before:
+// Firefox applies a frame later than AX reads it back, and works from the frame it last applied. Asked at once, a 1865 pt
+// Firefox took 1849 and went back to 1865; a position right after the size took it back to 2057. With 0.25 s after the
+// position and after the size, it took 1001 each time. The waits are on the AX queue and only for such a window, so a
+// strip whose room shrinks waits 0.5 s for each column left of the screen. Returns whether it waits after the size too.
+private func narrowOffLeft(_ element: AXUIElement, to width: CGFloat, target: CGRect) -> Bool {
+    var value: CFTypeRef?, origin = CGPoint.zero, size = CGSize.zero
+    guard target.maxX <= displaysMinX(),
+          AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &value) == .success, let position = value,
+          AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &value) == .success, let current = value,
+          AXValueGetValue(current as! AXValue, .cgSize, &size),
+          width < size.width - 1, origin.x + size.width > target.maxX + 1 else { return false }
+    var kept = CGPoint(x: origin.x + size.width - width, y: target.minY)
+    guard let keptValue = AXValueCreate(.cgPoint, &kept) else { return false }
+    AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, keptValue)
+    usleep(narrowSettle)
+    return true
+}
+private let narrowSettle: UInt32 = 250_000  // µs
+
+// The left edge of the leftmost display, in CG coordinates. Off the main thread, so not from `displays`.
+private func displaysMinX() -> CGFloat {
+    var count: UInt32 = 0
+    guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return 0 }
+    var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+    guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return 0 }
+    return ids.prefix(Int(count)).map { CGDisplayBounds($0).minX }.min() ?? 0
+}
+
 // Position first: macOS stops a growing window at the right and bottom of the screen, going by where the app thinks the
 // window is, and the payload's moves don't tell it. Position again last: an app may keep a window on screen by moving it as it grows.
 // Returns the size the app took (it may clamp), or nil if it didn't answer.
@@ -174,7 +207,9 @@ func setFrame(_ win: Win, _ frame: CGRect) -> CGSize? {
     var size = frame.size, origin = CGPoint(x: frame.minX, y: frame.minY + axOffsetY)
     guard let position = AXValueCreate(.cgPoint, &origin), let axSize = AXValueCreate(.cgSize, &size) else { return nil }
     AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, position)
+    let narrowed = narrowOffLeft(element, to: size.width, target: CGRect(origin: origin, size: size))
     AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, axSize)
+    if narrowed { usleep(narrowSettle) }
     AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, position)
     var taken: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &taken) == .success, let taken,
