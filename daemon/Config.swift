@@ -160,13 +160,20 @@ move-to-space-up = "option+shift+k"
 # app = "com.apple.ScreenSharing"
 # passthrough = true              # Option+[ and the rest reach the nori on the Mac you are connected to
 
-# Padding of one display, with padding-per-monitor on. One [[monitor]] table each; name is the display's, as System
-# Settings → Displays shows it. A padding left out, or a display without a table, takes the one at the top of this file.
+# Padding of one display, with padding-per-monitor on. One [[monitor]] table each; name is the display's, as macOS
+# names it in English and the Per monitor list in Settings → Layout shows it. A padding left out, or a display without a
+# table, takes the one at the top of this file. A table with `with` applies only while that display is connected too,
+# before the one without.
 #
 # [[monitor]]
 # name = "Studio Display"
 # padding-top = 16
 # padding-left = 48
+#
+# [[monitor]]
+# name = "Built-in Retina Display"
+# with = "Studio Display"      # only while the Studio Display is connected
+# padding-bottom = 4
 
 """
 
@@ -183,7 +190,7 @@ func writeDefaultConfig() {
 // Numbers, flags and bindings as strings by key; the rules in file order; paddings by display name; what was skipped and
 // why, one line each, for Settings, the menu (Problems.swift) and stderr.
 // ponytail: two displays of one name share a table, unless macOS numbers them; match on the UUID if that bites.
-func parseConfig(_ text: String) -> (values: [String: String], rules: [Rule], monitors: [String: [String: Double]], problems: [String]) {
+func parseConfig(_ text: String) -> (values: [String: String], rules: [Rule], monitors: [String: [String: Double]], monitorsWith: [MonitorWith], problems: [String]) {
     var problems: [String] = []
     let report = { (line: Int, message: String) in problems.append("line \(line): \(message)") }
     var values: [String: String] = [:]
@@ -198,41 +205,48 @@ func parseConfig(_ text: String) -> (values: [String: String], rules: [Rule], mo
         case ("", .string(let s)) where colorDefaults[entry.key] != nil && parseColor(s) != nil: values[entry.key] = s
         case ("bindings", .string(let s)) where bindingDefaults[entry.key] != nil && chords(s) != nil: values[entry.key] = s
         case ("rule", _) where entry.index != nil: ruleTables[entry.index!, default: [:]][entry.key] = entry.value
-        case ("monitor", .string) where entry.index != nil && entry.key == "name",
+        case ("monitor", .string) where entry.index != nil && (entry.key == "name" || entry.key == "with"),
              ("monitor", .number) where entry.index != nil && paddingKeys.contains(entry.key):
             monitorTables[entry.index!, default: [:]][entry.key] = entry.value
         default: report(entry.line, "skipping \(entry.key): unknown key or bad value")
         }
     }
     var monitors: [String: [String: Double]] = [:]
+    var monitorsWith: [MonitorWith] = []
     for i in monitorTables.keys.sorted() {
         let table = monitorTables[i]!
         guard case .string(let name)? = table["name"] else {
             problems.append("skipping [[monitor]] #\(i + 1): needs name = \"…\"")
             continue
         }
-        for key in paddingKeys { if case .number(let n)? = table[key] { monitors[name, default: [:]][key] = n } }
+        var paddings: [String: Double] = [:]
+        for key in paddingKeys { if case .number(let n)? = table[key] { paddings[key] = n } }
+        if case .string(let with)? = table["with"] {
+            monitorsWith.append(MonitorWith(name: name, with: with, paddings: paddings))
+        } else {
+            monitors[name, default: [:]].merge(paddings) { $1 }
+        }
     }
     let rules = ruleTables.keys.sorted().compactMap { i in
         let rule = makeRule(ruleTables[i]!)
         if rule == nil { problems.append("skipping [[rule]] #\(i + 1): needs app = \"…\" and space = N, floating = true, ignore = true, width = N, dock = \"left\"/\"right\" or passthrough = true, with a valid title and width, and no title with passthrough") }
         return rule
     }
-    return (values, rules, monitors, problems)
+    return (values, rules, monitors, monitorsWith, problems)
 }
 
-func readConfig() -> (values: [String: String], rules: [Rule], monitors: [String: [String: Double]], problems: [String]) {
+func readConfig() -> (values: [String: String], rules: [Rule], monitors: [String: [String: Double]], monitorsWith: [MonitorWith], problems: [String]) {
     writeDefaultConfig()
     guard let text = try? String(contentsOfFile: configPath, encoding: .utf8) else {
         fputs("cannot read \(configPath)\n", stderr)
-        return ([:], [], [:], ["cannot read \(configPath), so nori runs on its defaults"])
+        return ([:], [], [:], [], ["cannot read \(configPath), so nori runs on its defaults"])
     }
     let parsed = parseConfig(text)
     for problem in parsed.problems { fputs("config.toml: \(problem)\n", stderr) }
     if !parsed.problems.isEmpty {
         fputs("config.toml: top level: \((numberKeys + flagKeys + choiceKeys.keys + modifierKeys + colorDefaults.keys).joined(separator: ", ")); "
             + "[bindings]: \(bindingDefaults.keys.sorted().joined(separator: ", ")); [[rule]]: app, title, space, floating, ignore, width, dock, passthrough; "
-            + "[[monitor]]: name, \(paddingKeys.joined(separator: ", "))\n", stderr)
+            + "[[monitor]]: name, with, \(paddingKeys.joined(separator: ", "))\n", stderr)
     }
     return parsed
 }
@@ -247,9 +261,24 @@ var launchAtLogin: Bool { config["launch-at-login"] == "true" }
 var overviewBlur: Bool { config["overview-background"] == "blur" }
 var gap: CGFloat { number("gap") }
 var paddingPerMonitor: Bool { config["padding-per-monitor"] == "true" }
-// On the display of this name: its [[monitor]] table's with padding-per-monitor on, else the shared one.
+// A [[monitor]] table with `with`: its paddings apply to `name` only while a display named `with` is connected too, as
+// a laptop's screen may want a narrower edge beside a large display than on its own. It comes before the table without.
+struct MonitorWith: Equatable {
+    var name, with: String
+    var paddings: [String: Double]
+}
+
+// Names of the displays connected now, as nsScreen(of:)'s localizedName gives them. Tests replace it.
+var connectedDisplayNames: () -> [String] = { NSScreen.screens.map(\.localizedName) }
+
+// On the display of this name, with padding-per-monitor on: the first [[monitor]] table with `with` whose display is
+// connected and that sets this padding, else its table without `with`, else the shared one.
 func padding(_ key: String, on name: @autoclosure () -> String?) -> CGFloat {
-    (paddingPerMonitor ? name().flatMap { configFile.monitors[$0]?[key] } : nil).map { CGFloat($0) } ?? number(key)
+    guard paddingPerMonitor, let name = name() else { return number(key) }
+    let tables = configFile.monitorsWith.filter { $0.name == name && $0.paddings[key] != nil }
+    let connected = tables.isEmpty ? [] : connectedDisplayNames()
+    let value = tables.first { connected.contains($0.with) }?.paddings[key] ?? configFile.monitors[name]?[key]
+    return value.map { CGFloat($0) } ?? number(key)
 }
 var resizeStep: CGFloat { number("resize-step") }  // percent of the usable width
 var centerFocusedColumn: String { config["center-focused-column"] ?? "always" }  // see Scroll.swift

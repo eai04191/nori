@@ -158,7 +158,7 @@ Every row with a config name can be rebound in `[bindings]`, or unbound with `"n
 
 ## Several displays
 
-With "Displays have separate Spaces" on, the macOS default in System Settings → Desktop & Dock, each display shows its own Space and has its own strips. `gap` is the same everywhere, and so are the paddings unless `padding-per-monitor` is on, the Per monitor switch in Settings → Layout. Displays can differ in size, scale and refresh rate, and sit on any side of the main one.
+With "Displays have separate Spaces" on, the macOS default in System Settings → Desktop & Dock, each display shows its own Space and has its own strips. `gap` is the same everywhere, and so are the paddings unless `padding-per-monitor` is on, the Per monitor switch in Settings → Layout. Then a `[[monitor]]` table sets one display's, by the English name that list shows; with `with = "Studio Display"` it applies only while that display is connected too, before the table without `with`, so a laptop's screen can take a narrower edge beside a large display (see config.default.toml). Displays can differ in size, scale and refresh rate, and sit on any side of the main one.
 
 - Keys and the CLI act on the display that has focus, the one macOS gives the active menu bar to. So do a click and Cmd+Tab: click a window on another display and its strip scrolls to it.
 - Swipes act on the display under the pointer, whichever has focus: the fingers aren't on any display, and the pointer is where you are looking. On lift focus goes there.
