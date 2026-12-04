@@ -257,6 +257,7 @@ func layout(immediate: Bool) {
             // No answer: the height it had counts as taken, so a hung app isn't asked on every layout.
             DispatchQueue.main.async {
                 if sizedTo[win.id]?.height == height { sizedTo[win.id]?.took = took?.height ?? win.frame.height }
+                askWidthAgain(win.id, width)
             }
         }
         resized = true
@@ -369,6 +370,31 @@ func restIfFocusedWidthChanged(_ wins: [Win], _ strip: Scroll) {
         stripOffset = strip.rest(index, from: stripOffset, previous: nil)
     }
     focusedWidth = (win.id, win.frame.width)
+}
+
+// A window just shown can end up with less width than asked: Scia's media viewer, still opening, answered 2121 and
+// then went back to 1764, yet takes 2121 from a later ask. needsHeight only looks at the height, so nothing asked
+// again. So the width is checked once the app has settled, against CGWindowList (lastSeen; the wins of syncColumns
+// carry the width asked), and asked once more; a window that has a maximum width stays at what it took then.
+var widthAskedAgain: Set<UInt32> = []
+
+func askWidthAgain(_ id: UInt32, _ width: CGFloat) {
+    guard widthAskedAgain.insert(id).inserted else { return }
+    let space = currentSpace
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        guard space == currentSpace else { return }
+        let wins = syncColumns().wins
+        guard let index = wins.firstIndex(where: { $0.id == id }), let real = lastSeen[id]?.frame.width,
+              abs(real - width) >= 1 else { return }
+        var win = wins[index]
+        win.frame.size.width = real  // resizeFocused does nothing for a window it takes to have the width already
+        if index == focusedIndex() { resizeFocused(win, at: index, to: width); return }
+        pendingWidths[id] = width
+        axQueue.async {
+            _ = setFrame(win, CGRect(origin: win.frame.origin, size: CGSize(width: width, height: win.frame.height)))
+            DispatchQueue.main.async { layout(immediate: false) }
+        }
+    }
 }
 
 // Where column i's window comes to rest.
