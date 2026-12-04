@@ -14,11 +14,14 @@ typealias Drag = (id: UInt32, space: UInt64, grab: CGPoint, origin: CGPoint, wid
 var drag: Drag?
 var dragging = false  // the tap's own: this press was a grab, so its drag and release are ours too
 
-// Topmost strip window under the point, on the Space its display shows. On-screen windows come front to back.
+// The strip window a click at the point reaches, on the Space its display shows. None when another window is in front
+// of it there, a context menu or a floating window included (Hit.swift).
 func stripWindow(at point: CGPoint) -> (win: Win, space: UInt64)? {
     refreshDisplays()
     let space = displays[displayIndex(at: point, in: displays.map(\.frame)) ?? 0].current
-    return onStrip(space) { windows(on: space).first { $0.frame.contains(point) && columns.contains($0.id) } }.map { ($0, space) }
+    let listing = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    guard let front = frontWindow(at: point, in: listing) else { return nil }
+    return onStrip(space) { windows(on: space).first { $0.id == front && columns.contains($0.id) } }.map { ($0, space) }
 }
 
 // A press with the modifier. False, and it goes on to the app, when no strip window is under it.
