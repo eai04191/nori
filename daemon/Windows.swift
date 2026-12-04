@@ -171,7 +171,7 @@ func axElement(_ win: Win) -> AXUIElement? { axWindows(win.pid)?.first { axID($0
 @discardableResult
 func setFrame(_ win: Win, _ frame: CGRect) -> CGSize? {
     guard let element = axElement(win) else { return nil }
-    var size = frame.size, origin = frame.origin
+    var size = frame.size, origin = CGPoint(x: frame.minX, y: frame.minY + axOffsetY)
     guard let position = AXValueCreate(.cgPoint, &origin), let axSize = AXValueCreate(.cgSize, &size) else { return nil }
     AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, position)
     AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, axSize)

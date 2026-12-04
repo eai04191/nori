@@ -61,7 +61,15 @@ func refreshDisplays() {
         return Display(id: CGDisplayIsOnline(id) != 0 ? id : CGMainDisplayID(), uuid: uuid, spaces: spaces, current: spaces.contains(active) ? active : listed)
     }
     if !read.isEmpty { displays = read.filter { $0.id == CGMainDisplayID() } + read.filter { $0.id != CGMainDisplayID() } }
+    axOffsetY = (NSScreen.screens.first?.frame.height).map { $0 - CGDisplayBounds(CGMainDisplayID()).height } ?? 0
 }
+
+// How far below a CG y the same point is in Accessibility's y. CG counts from the top of CGMainDisplayID, Accessibility
+// flips AppKit's y by the height of the first NSScreen. Those are one display, so this is 0, but while the Mac is shared
+// with Screen Sharing CGMainDisplayID can be a display 1 pt tall that is no NSScreen, and the shared display's windows
+// then sit 1079 pt lower in Accessibility's y than in CG's: asked for y = 24 through Accessibility, a window went to the
+// top of the screen. Read on the main thread (refreshDisplays), used from Accessibility's queues too.
+var axOffsetY: CGFloat = 0
 
 func display(of space: UInt64) -> Display { displays.first { $0.spaces.contains(space) } ?? displays[0] }
 

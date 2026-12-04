@@ -178,7 +178,7 @@ private final class Mover {
             }
         }
         for (id, point) in batch {
-            var origin = point
+            var origin = CGPoint(x: point.x, y: point.y + axOffsetY)
             guard let element = elements[id], let value = AXValueCreate(.cgPoint, &origin) else { continue }
             if AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value) == .invalidUIElement { elements[id] = nil }
         }
