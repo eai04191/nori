@@ -44,13 +44,23 @@ func keptOn(_ display: CGRect, width: CGFloat) -> ClosedRange<CGFloat> {
 
 enum ParkSide { case left, right }
 
-// Basic mode (Basic.swift) moves the real window, and nothing draws it anywhere else. So a window x that is wholly past
-// the screen's edge goes to that side's corner, and so does one that `kept` (keptOn, with another display) would stop
-// short of its goal: held at the limit it would sit over its neighbours, the focused window among them.
-func parkSide(_ x: CGFloat, width: CGFloat, screen: CGRect, kept: ClosedRange<CGFloat>?) -> ParkSide? {
-    if x + width <= screen.minX || kept.map({ x < $0.lowerBound }) == true { return .left }
-    if x >= screen.maxX || kept.map({ x > $0.upperBound }) == true { return .right }
+// Basic mode (Basic.swift) moves the real window on the main display, and nothing draws it anywhere else. A window
+// wholly past the screen's edge goes to that side's corner, and so does one whose center lands on another display
+// (`others`), where WindowServer would hand it over. Held back at keptOn's limit instead, it would sit over its
+// neighbours, the focused window among them. One whose center lands on no display stays on the main one: it may go
+// where it goes, and macOS keeps a sliver of it on screen.
+func parkSide(_ goal: CGRect, screen: CGRect, others: [CGRect]) -> ParkSide? {
+    let center = CGPoint(x: goal.midX, y: goal.midY)
+    let handedOver = others.contains { $0.contains(center) }
+    if goal.maxX <= screen.minX || handedOver && center.x < screen.midX { return .left }
+    if goal.minX >= screen.maxX || handedOver { return .right }
     return nil
+}
+
+// Where a parked window goes: the bottom corner of its side, or the other one where a display meets that corner, as
+// AeroSpace hides windows. macOS keeps a window's top below the menu bar, so the top corners are no way out.
+func parkCorner(_ side: ParkSide, left: CGPoint?, right: CGPoint?) -> CGPoint? {
+    side == .left ? left ?? right : right ?? left
 }
 
 // A frame moved as little as it takes to have its center on `display`.

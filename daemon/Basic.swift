@@ -35,12 +35,13 @@ private struct Move {
 }
 
 // macOS keeps part of a window on screen, so a column past the edge would stay a sliver of it. Past the main display's
-// edge it goes to that side's bottom corner instead, a point of it on screen, as AeroSpace hides windows; so does one
-// that lo…hi would stop short of its goal, with another display around (parkSide in Displays.swift). Only on the
+// edge it goes to a bottom corner instead, a point of it on screen, as AeroSpace hides windows; so does one whose
+// center would land on another display (parkSide, parkCorner in Displays.swift). Only on the
 // main display: elsewhere its center would leave every display, and WindowServer hands such a window to the main
-// display's Space (place in payload.m). There, and where another display meets that corner, lo…hi keeps it.
+// display's Space (place in payload.m). There, and where other displays meet both corners, lo…hi keeps it.
 private struct Parking {
     var screen: CGRect
+    var others: [CGRect]
     var left, right: CGPoint?
 }
 
@@ -52,7 +53,7 @@ private func parking(_ win: Win, at goal: CGPoint, lo: CGFloat, hi: CGFloat) -> 
         let rect = CGRect(origin: spot, size: size)
         return displays.allSatisfy { $0.frame == main || !$0.frame.intersects(rect) } ? spot : nil
     }
-    return Parking(screen: main, left: free(CGPoint(x: main.minX - size.width + 1, y: main.maxY - 1)),
+    return Parking(screen: main, others: displays.map(\.frame).filter { $0 != main }, left: free(CGPoint(x: main.minX - size.width + 1, y: main.maxY - 1)),
                    right: free(CGPoint(x: main.maxX - 1, y: main.maxY - 1)))
 }
 
@@ -108,13 +109,16 @@ private func spring(_ x: inout CGFloat, _ v: inout CGFloat, _ goal: CGFloat, _ d
 
 private func place(_ win: Win, at point: CGPoint, _ move: Move) {
     var real = CGPoint(x: min(max(point.x, move.lo), move.hi).rounded(), y: point.y.rounded())
-    let kept = move.lo.isFinite ? move.lo...move.hi : nil
-    if let p = move.parking, let side = parkSide(point.x, width: win.frame.width, screen: p.screen, kept: kept),
-       let spot = side == .left ? p.left : p.right {
-        parkedFrom[win.id] = point
-        real = spot
-    } else {
-        parkedFrom[win.id] = nil
+    parkedFrom[win.id] = nil
+    if let p = move.parking {
+        if let side = parkSide(CGRect(origin: point, size: win.frame.size), screen: p.screen, others: p.others) {
+            if let spot = parkCorner(side, left: p.left, right: p.right) {
+                parkedFrom[win.id] = point
+                real = spot
+            }  // other displays meet both corners: lo…hi keeps it
+        } else {
+            real.x = point.x.rounded()  // no display there to take it, past lo…hi too
+        }
     }
     let mover = movers[win.pid] ?? Mover(win.pid)
     movers[win.pid] = mover

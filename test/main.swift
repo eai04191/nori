@@ -149,15 +149,20 @@ let frames = [main, left, right, above]
 assert(keptOn(left, width: 300) == -2069 ... -151)
 assert(keptOn(left, width: 301).lowerBound + 150.5 > left.minX && keptOn(left, width: 301).upperBound + 150.5 < left.maxX)
 
-// Basic mode parks a window keptOn would stop short of its goal, as it parks one wholly past the edge: held at the
-// limit it would cover the focused window. Within the limits, or with none, it goes where it goes.
-let limits = keptOn(main, width: 2000)  // -999 ... 2007
-assert(parkSide(-1824, width: 2000, screen: main, kept: limits) == .left)
-assert(parkSide(-2000, width: 2000, screen: main, kept: nil) == .left)  // wholly past the edge, one display
-assert(parkSide(2500, width: 2000, screen: main, kept: limits) == .right)
-assert(parkSide(3008, width: 2000, screen: main, kept: nil) == .right)
-assert(parkSide(-999, width: 2000, screen: main, kept: limits) == nil && parkSide(2007, width: 2000, screen: main, kept: limits) == nil)
-assert(parkSide(-1824, width: 2000, screen: main, kept: nil) == nil)  // one display: macOS keeps a sliver of it on screen
+// Basic mode parks a window whose center would land on another display, as it parks one wholly past the edge: held
+// at keptOn's limit it would cover the focused window. Partly past an edge with no display there, it goes where it goes.
+func goal(_ x: CGFloat, _ y: CGFloat = 900) -> CGRect { CGRect(x: x, y: y, width: 2000, height: 600) }
+assert(parkSide(goal(-1500), screen: main, others: [left]) == .left)  // center on the left display
+assert(parkSide(goal(-1500, -500), screen: main, others: [left]) == nil)  // center above it, on no display
+assert(parkSide(goal(-1500), screen: main, others: []) == nil && parkSide(goal(2500), screen: main, others: []) == nil)
+assert(parkSide(goal(-2000), screen: main, others: []) == .left && parkSide(goal(3008), screen: main, others: []) == .right)
+assert(parkSide(goal(2500, 500), screen: main, others: [right, above]) == .right)  // center on the short right display
+assert(parkSide(goal(2000), screen: main, others: [right]) == nil)  // center still on the main display
+// The corner of its side, or the other one where a display meets that corner. Neither free: nowhere to park.
+let leftCorner = CGPoint(x: -1999, y: 1691), rightCorner = CGPoint(x: 3007, y: 1691)
+assert(parkCorner(.right, left: leftCorner, right: rightCorner) == rightCorner)
+assert(parkCorner(.right, left: leftCorner, right: nil) == leftCorner && parkCorner(.left, left: nil, right: rightCorner) == rightCorner)
+assert(parkCorner(.left, left: nil, right: nil) == nil)
 
 // A point: on a display, the one it is on; between them, the nearest. Edges belong to the display that starts there.
 assert(displayIndex(at: CGPoint(x: -1, y: 300), in: frames) == 1 && displayIndex(at: CGPoint(x: 0, y: 300), in: frames) == 0)
