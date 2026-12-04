@@ -98,6 +98,7 @@ func isCentered(_ index: Int, in wins: [Win]) -> Bool {
 // The focused window (column `index`) eases to `width`; also driven by Option + right drag, see MouseDrag.swift.
 func resizeFocused(_ win: Win, at index: Int, to width: CGFloat) {
     widthBeforeFull[win.id] = nil  // toggleFullWidth sets it again after this
+    widthChecks[win.id] = nil  // a width asked by hand now: no going back to the one a new window was first asked
     let width = min(max(width, 100), usableWidth)
     guard abs(width - win.frame.width) >= 1 else { return }
     // A window that sat in the center stays there, whatever center-focused-column says.

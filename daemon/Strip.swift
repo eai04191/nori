@@ -240,6 +240,7 @@ func layout(immediate: Bool) {
     saveStrips()
     publishSoon()
     var resized = false
+    let space = currentSpace
     for win in wins where needsHeight(win, height) {
         let width = sizedTo[win.id] == nil ? ruleWidth(win) ?? win.frame.width : win.frame.width
         // Against the width the window has, not win's: that is a pending width already (withPendingWidths), and a
@@ -257,14 +258,13 @@ func layout(immediate: Bool) {
             // No answer: the height it had counts as taken, so a hung app isn't asked on every layout.
             DispatchQueue.main.async {
                 if sizedTo[win.id]?.height == height { sizedTo[win.id]?.took = took?.height ?? win.frame.height }
-                askWidthAgain(win.id, width)
+                askWidthAgain(win.id, width, on: space)
             }
         }
         resized = true
     }
     // An app that resizes may commit its frame at the position it last knew; put it back in its column.
     if resized {
-        let space = currentSpace
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             refreshDisplays()
             if otherStrips().contains(space) { onStrip(space) { layout(immediate: false) } } else { layout(immediate: false) }
@@ -359,44 +359,63 @@ func focusColumn(at index: Int, offset: CGFloat? = nil) {
 // The focused column's width as of the last layout. focusColumn puts the strip where the window rests at the width it
 // has then, but a new window gets its width (a `width` rule, a restored one) only in the layout after, and an app may
 // take another width than asked: at the old rest, a wider window ran past the strip into the padding, over a docked
-// window. So when the focused column's width changes, the strip goes to where it rests at the new width.
-var focusedWidth: (id: UInt32, width: CGFloat)?
+// window. So when the focused column's width changes, the strip goes to where it rests at the new width. By Space,
+// as layoutAll lays out every display's strip in turn.
+var focusedWidths: [UInt64: (id: UInt32, width: CGFloat)] = [:]
 
 func restIfFocusedWidthChanged(_ wins: [Win], _ strip: Scroll) {
     let index = focusedIndex()
-    guard wins.indices.contains(index) else { focusedWidth = nil; return }
+    guard wins.indices.contains(index) else { focusedWidths[currentSpace] = nil; return }
     let win = wins[index]
-    if let last = focusedWidth, last.id == win.id, abs(last.width - win.frame.width) >= 1 {
+    if let last = focusedWidths[currentSpace], last.id == win.id, abs(last.width - win.frame.width) >= 1 {
         stripOffset = strip.rest(index, from: stripOffset, previous: nil)
     }
-    focusedWidth = (win.id, win.frame.width)
+    focusedWidths[currentSpace] = (win.id, win.frame.width)
 }
 
 // A window just shown can end up with less width than asked: Scia's media viewer, still opening, answered 2121 and
 // then went back to 1764, yet takes 2121 from a later ask. needsHeight only looks at the height, so nothing asked
 // again. So the width is checked every 0.1 s for a second, against CGWindowList (lastSeen; the wins of syncColumns
-// carry the width asked), and asked again at once, without an animation, until the window has it; a window that has
-// a maximum width stays at what it took. Checked soon and often, as the content moves when the window widens.
+// carry the width asked), and asked again at once, without an animation, whenever the window doesn't have it; a
+// window that has a maximum width stays at what it took. Checked soon and often, as the content moves when the
+// window widens. On the strip of the Space it was asked on, whichever display has focus. A resize asked after this
+// (resizeFocused) ends the checks, so they don't take the window back to the width asked first.
 var widthAskedAgain: Set<UInt32> = []
+var widthChecks: [UInt32: CGFloat] = [:]  // the width each window is being checked for
 
-func askWidthAgain(_ id: UInt32, _ width: CGFloat) {
+func askWidthAgain(_ id: UInt32, _ width: CGFloat, on space: UInt64) {
     guard widthAskedAgain.insert(id).inserted else { return }
-    checkWidth(id, width, tries: 10)
+    widthChecks[id] = width
+    checkWidth(id, width, on: space, tries: 10)
 }
 
-private func checkWidth(_ id: UInt32, _ width: CGFloat, tries: Int) {
-    let space = currentSpace
+private func checkWidth(_ id: UInt32, _ width: CGFloat, on space: UInt64, tries: Int) {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-        guard space == currentSpace, tries > 0 else { return }
-        let wins = syncColumns().wins
-        guard let win = wins.first(where: { $0.id == id }), let real = lastSeen[id]?.frame.width else { return }
-        guard abs(real - width) >= 1 else { return }
-        pendingWidths[id] = width
+        guard tries > 0, widthChecks[id] == width else {
+            if widthChecks[id] == width { widthChecks[id] = nil }
+            return
+        }
+        let onIt = space == currentSpace ? true : otherStrips().contains(space)
+        guard onIt else { widthChecks[id] = nil; return }
+        let win: Win? = onStrip(space) {
+            guard let win = syncColumns().wins.first(where: { $0.id == id }), let real = lastSeen[id]?.frame.width,
+                  abs(real - width) >= 1 else { return nil }
+            pendingWidths[id] = width
+            return win
+        }
+        guard let win else {
+            if onStrip(space, { syncColumns().wins.contains { $0.id == id } }) {
+                checkWidth(id, width, on: space, tries: tries - 1)
+            } else {
+                widthChecks[id] = nil
+            }
+            return
+        }
         axQueue.async {
             _ = setFrame(win, CGRect(origin: win.frame.origin, size: CGSize(width: width, height: win.frame.height)))
             DispatchQueue.main.async {
-                layout(immediate: false)
-                checkWidth(id, width, tries: tries - 1)
+                if space == currentSpace { layout(immediate: false) } else if otherStrips().contains(space) { onStrip(space) { layout(immediate: false) } }
+                checkWidth(id, width, on: space, tries: tries - 1)
             }
         }
     }
