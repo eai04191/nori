@@ -4,6 +4,7 @@
 // follows the pointer: both edges at once when it is centered (and it stays so), else the right one, as its left edge
 // stays put; the app resizes once the drag stops (Resize.swift).
 // The clicks themselves don't reach the app. The modifier is `mouse-modifier` in the config, Option by default.
+// While a passthrough app is in front (Rules.swift) they do, and nori doesn't drag.
 // ponytail: an own event tap, so main.swift's stays as it is.
 // Below them: focus-follows-mouse and mouse-follows-focus.
 
@@ -47,7 +48,7 @@ func startMouseDrag() {
             switch type {
             case .leftMouseDown, .rightMouseDown:
                 let state = tapState
-                guard !state.overviewOpen, event.flags.intersection(chordModifiers) == state.mouseModifier,
+                guard !state.overviewOpen, !state.passthrough, event.flags.intersection(chordModifiers) == state.mouseModifier,
                       DispatchQueue.main.sync(execute: { grab(type, at: p) }) else { return Unmanaged.passUnretained(event) }
                 dragging = true
                 return nil

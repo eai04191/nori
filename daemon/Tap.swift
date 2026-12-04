@@ -13,6 +13,7 @@ struct TapState {
     var overviewOpen = false
     var recording = false       // a shortcut recorder in the Settings window waits for a key press
     var passDesktopHotkeys = 0  // our own presses of "Switch to Desktop N", let through to Dock
+    var passthrough = false     // the app in front has a passthrough rule: nori's keys and mouse bindings go to it
 }
 
 private let tapLock = NSLock()
@@ -38,6 +39,16 @@ func tapConfigChanged() {
         $0.swipeFingers = fingers
         $0.mouseModifier = modifier
     }
+    frontAppChanged()
+}
+
+// Main thread, on each app activation (Events.swift) and config reload: whether the app now in front passes nori's
+// keys through, so the taps go by it from the next event on.
+func frontAppChanged() {
+    let front = NSWorkspace.shared.frontmostApplication.map { appNames($0.processIdentifier) } ?? []
+    let passing = passesThrough(front, in: configFile.rules)
+    if passing != tapState.passthrough { debugLog("passthrough \(passing ? "on" : "off") \(front.first ?? "-")") }
+    updateTapState { $0.passthrough = passing }
 }
 
 // True when this press is one of nori's own, and uses that pass up.

@@ -232,6 +232,18 @@ assert(ruleMatching(["Safari", "com.apple.Safari"], title: title(nil), in: safar
 assert(ruleMatching(["Finder"], title: title("Picture in Picture"), in: safari) == nil)
 assert(asked == 3, "\(asked)")
 
+// passthrough: by app only, any case, name or bundle id; with a title the rule is skipped. A rule with only passthrough
+// is no window rule, so it doesn't hide the app's next rule from its windows.
+let sharing = makeRule(["app": .string("com.apple.ScreenSharing"), "passthrough": .bool(true)])
+assert(sharing?.passthrough == true && sharing?.actsOnWindows == false)
+assert(makeRule(["app": .string("Screen Sharing"), "title": .string("mini"), "passthrough": .bool(true)]) == nil)
+assert(makeRule(["app": .string("X"), "passthrough": .bool(false)]) == nil)
+assert(makeRule(["app": .string("X"), "passthrough": .bool(true), "floating": .bool(true)]).map { ($0.passthrough, $0.actsOnWindows) } ?? (false, false) == (true, true))
+let passRules = [sharing!, Rule(app: "com.apple.ScreenSharing", floating: true), Rule(app: "Finder", floating: true)]
+assert(passesThrough(["Screen Sharing", "com.apple.screensharing"], in: passRules))
+assert(!passesThrough(["Finder", "com.apple.finder"], in: passRules) && !passesThrough([], in: passRules))
+assert(ruleMatching(["Screen Sharing", "com.apple.ScreenSharing"], title: { nil }, in: passRules.filter(\.actsOnWindows))?.floating == true)
+
 print("rules: ok")
 
 // Config problems are plain lines, for Settings and the menu; what is fine still applies.

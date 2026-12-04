@@ -542,6 +542,8 @@ struct RuleSection: View {
                               isOn: Binding(get: { flag("floating") }, set: { model.setRule(index, "floating", to: $0 ? .bool(true) : nil) }))
                     SwitchRow(title: "Ignore", help: "nori neither moves nor lists its windows",
                               isOn: Binding(get: { flag("ignore") }, set: { model.setRule(index, "ignore", to: $0 ? .bool(true) : nil) }))
+                    SwitchRow(title: "Passthrough", help: "While it is in front, nori's keys and mouse bindings go to it, as for Screen Sharing",
+                              isOn: Binding(get: { flag("passthrough") }, set: { model.setRule(index, "passthrough", to: $0 ? .bool(true) : nil) }))
                     Row(title: "") {
                         Button { model.edit { removingTOMLTable($0, "rule", index: index) } } label: { Text("Delete Rule").foregroundStyle(.red) }
                             .buttonStyle(.plain)
@@ -560,6 +562,7 @@ struct RuleSection: View {
         if let width = number("width") { parts.append("\(tomlText(.number(width)))% wide") }
         if flag("floating") { parts.append("Floating") }
         if flag("ignore") { parts.append("Ignored") }
+        if flag("passthrough") { parts.append("Passthrough") }
         return parts.joined(separator: " · ")
     }
 
@@ -568,7 +571,8 @@ struct RuleSection: View {
         if let title = table["title"], case .string(let pattern) = title, (try? NSRegularExpression(pattern: pattern)) == nil {
             return "Not applied: the title isn't a valid regular expression"
         }
-        return "Not applied: needs a Space, a width, Floating or Ignore"
+        if flag("passthrough") && !string("title").isEmpty { return "Not applied: passthrough goes by the app only, without a title" }
+        return "Not applied: needs a Space, a width, Floating, Ignore or Passthrough"
     }
 
     private func string(_ key: String) -> String { if case .string(let s)? = table[key] { s } else { "" } }

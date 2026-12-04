@@ -287,6 +287,10 @@ width = 50             # a new Ghostty window takes half the width, in % of the 
 app = "Safari"
 title = "Picture in Picture"
 floating = true        # only Safari's PiP window floats; its other windows stay columns
+
+[[rule]]
+app = "com.apple.ScreenSharing"
+passthrough = true     # while Screen Sharing is in front, Option+[ and the rest reach the other Mac's nori
 ```
 
 - `space = N` moves a window once, the first time nori sees it. That includes windows already open when nori starts. Move it back by hand and it stays. Focus stays on the current Space, unless the strip there is empty.
@@ -294,6 +298,7 @@ floating = true        # only Safari's PiP window floats; its other windows stay
 - `ignore = true` hides the app from nori completely, `nori query` too. Raycast, Alfred, Spotlight and LaunchBar are ignored without a rule; a `[[rule]]` of your own for one of them comes first and wins.
 - `width = N` sizes a window once, when it joins the strip, to N % of the usable width. The gap is counted in like the presets, so two windows at 50 fill the screen exactly. Resize it afterwards and it stays.
 - `title` needs the title: on the current Space nori reads it through Accessibility, on other Spaces only with Screen Recording permission. Without a title the rule doesn't match and the next one is tried, so put a plain `app` rule after it as the fallback.
+- `passthrough = true` hands nori's keys to the app while it is in front: every `[bindings]` key, the "Switch to Desktop N" shortcuts, bound mouse buttons and `mouse-modifier` drags go to the app as if nori weren't there. It is for Screen Sharing to a Mac that runs nori too, so that its nori gets them. It switches as the app in front changes. It goes by `app` only, so a rule with `passthrough` and `title` is skipped. Swipes stay this nori's, as Screen Sharing doesn't send touches, and so do the overview's keys and clicks while it is open. A rule with only `passthrough` leaves the app's windows to its other rules.
 - "Reload Config" applies changed `floating` and `ignore` rules to open windows at once. A new `space` or `width` rule only affects windows nori hasn't seen yet.
 
 ## CLI

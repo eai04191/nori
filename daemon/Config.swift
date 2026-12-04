@@ -134,6 +134,9 @@ move-to-space-up = "option+shift+k"
 #   width     new windows take N % of the screen width, once
 #   dock      "right" or "left": its windows stay out of the strip in the padding on that side, kept there, as far from
 #             the screen edge as the strip is from the other edge, gap away from the strip, as tall as the strip
+#   passthrough  true: while the app is in front, nori's keys (Switch to Desktop N included), bound mouse buttons and
+#             mouse-modifier drags go to the app, for a nori on the Mac it shows (Screen Sharing). By app only, no
+#             title. Swipes stay nori's, and so does everything while the overview is open
 # Raycast, Alfred, Spotlight and LaunchBar are ignored without a rule.
 #
 # [[rule]]
@@ -152,6 +155,10 @@ move-to-space-up = "option+shift+k"
 # app = "Safari"
 # title = "Picture in Picture"   # only this Safari window floats, the others stay in the strip
 # floating = true
+#
+# [[rule]]
+# app = "com.apple.ScreenSharing"
+# passthrough = true              # Option+[ and the rest reach the nori on the Mac you are connected to
 
 # Padding of one display, with padding-per-monitor on. One [[monitor]] table each; name is the display's, as System
 # Settings → Displays shows it. A padding left out, or a display without a table, takes the one at the top of this file.
@@ -208,7 +215,7 @@ func parseConfig(_ text: String) -> (values: [String: String], rules: [Rule], mo
     }
     let rules = ruleTables.keys.sorted().compactMap { i in
         let rule = makeRule(ruleTables[i]!)
-        if rule == nil { problems.append("skipping [[rule]] #\(i + 1): needs app = \"…\" and space = N, floating = true, ignore = true, width = N or dock = \"left\"/\"right\", with a valid title and width") }
+        if rule == nil { problems.append("skipping [[rule]] #\(i + 1): needs app = \"…\" and space = N, floating = true, ignore = true, width = N, dock = \"left\"/\"right\" or passthrough = true, with a valid title and width, and no title with passthrough") }
         return rule
     }
     return (values, rules, monitors, problems)
@@ -224,7 +231,7 @@ func readConfig() -> (values: [String: String], rules: [Rule], monitors: [String
     for problem in parsed.problems { fputs("config.toml: \(problem)\n", stderr) }
     if !parsed.problems.isEmpty {
         fputs("config.toml: top level: \((numberKeys + flagKeys + choiceKeys.keys + modifierKeys + colorDefaults.keys).joined(separator: ", ")); "
-            + "[bindings]: \(bindingDefaults.keys.sorted().joined(separator: ", ")); [[rule]]: app, title, space, floating, ignore, width, dock; "
+            + "[bindings]: \(bindingDefaults.keys.sorted().joined(separator: ", ")); [[rule]]: app, title, space, floating, ignore, width, dock, passthrough; "
             + "[[monitor]]: name, \(paddingKeys.joined(separator: ", "))\n", stderr)
     }
     return parsed
@@ -233,7 +240,7 @@ func readConfig() -> (values: [String: String], rules: [Rule], monitors: [String
 // Values below are computed on every use, so a reload ("configFile = readConfig()") reaches them all.
 var configFile = readConfig()
 var config: [String: String] { configFile.values }
-var rules: [Rule] { configFile.rules + builtinRules }
+var rules: [Rule] { (configFile.rules + builtinRules).filter(\.actsOnWindows) }
 
 func number(_ key: String) -> CGFloat { CGFloat(config[key].flatMap(Double.init) ?? numberDefaults[key] ?? 0) }
 var launchAtLogin: Bool { config["launch-at-login"] == "true" }

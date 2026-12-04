@@ -20,6 +20,10 @@ struct Rule {
     var ignore = false
     var width: CGFloat?  // percent of the usable width
     var dock: String?  // "left" or "right"; implies floating
+    var passthrough = false  // while the app is in front, nori's keys and mouse bindings go to it (Tap.swift)
+
+    // A rule with only passthrough says nothing about windows, so it doesn't stand in front of the app's other rules.
+    var actsOnWindows: Bool { space != nil || floating || ignore || width != nil }
 }
 
 // nil for a table without app or without any action, or with a key or value that doesn't fit.
@@ -34,11 +38,19 @@ func makeRule(_ table: [String: TOMLValue]) -> Rule? {
         case ("ignore", .bool(let on)): rule.ignore = on
         case ("width", .number(let n)) where n > 0 && n <= 100: rule.width = CGFloat(n)
         case ("dock", .string(let side)) where side == "left" || side == "right": rule.dock = side
+        case ("passthrough", .bool(let on)): rule.passthrough = on
         default: return nil
         }
     }
     if rule.dock != nil { rule.floating = true }  // after the loop: the table's keys come in no set order
-    return rule.space == nil && !rule.floating && !rule.ignore && rule.width == nil ? nil : rule
+    // passthrough goes by the app in front, whose window title would take an Accessibility call on each switch.
+    if rule.passthrough && rule.title != nil { return nil }
+    return rule.actsOnWindows || rule.passthrough ? rule : nil
+}
+
+// Whether the app with these names (name and bundle id) is one whose rule has passthrough, by app only.
+func passesThrough(_ names: [String], in rules: [Rule]) -> Bool {
+    rules.contains { rule in rule.passthrough && names.contains { $0.caseInsensitiveCompare(rule.app) == .orderedSame } }
 }
 
 // Where a docked window goes: in the padding on its side, between the strip's area (gap away from it) and the screen
