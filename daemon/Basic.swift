@@ -35,7 +35,8 @@ private struct Move {
 }
 
 // macOS keeps part of a window on screen, so a column past the edge would stay a sliver of it. Past the main display's
-// edge it goes to that side's bottom corner instead, a point of it on screen, as AeroSpace hides windows. Only on the
+// edge it goes to that side's bottom corner instead, a point of it on screen, as AeroSpace hides windows; so does one
+// that lo…hi would stop short of its goal, with another display around (parkSide in Displays.swift). Only on the
 // main display: elsewhere its center would leave every display, and WindowServer hands such a window to the main
 // display's Space (place in payload.m). There, and where another display meets that corner, lo…hi keeps it.
 private struct Parking {
@@ -107,7 +108,9 @@ private func spring(_ x: inout CGFloat, _ v: inout CGFloat, _ goal: CGFloat, _ d
 
 private func place(_ win: Win, at point: CGPoint, _ move: Move) {
     var real = CGPoint(x: min(max(point.x, move.lo), move.hi).rounded(), y: point.y.rounded())
-    if let p = move.parking, let spot = point.x + win.frame.width <= p.screen.minX ? p.left : point.x >= p.screen.maxX ? p.right : nil {
+    let kept = move.lo.isFinite ? move.lo...move.hi : nil
+    if let p = move.parking, let side = parkSide(point.x, width: win.frame.width, screen: p.screen, kept: kept),
+       let spot = side == .left ? p.left : p.right {
         parkedFrom[win.id] = point
         real = spot
     } else {

@@ -149,6 +149,16 @@ let frames = [main, left, right, above]
 assert(keptOn(left, width: 300) == -2069 ... -151)
 assert(keptOn(left, width: 301).lowerBound + 150.5 > left.minX && keptOn(left, width: 301).upperBound + 150.5 < left.maxX)
 
+// Basic mode parks a window keptOn would stop short of its goal, as it parks one wholly past the edge: held at the
+// limit it would cover the focused window. Within the limits, or with none, it goes where it goes.
+let limits = keptOn(main, width: 2000)  // -999 ... 2007
+assert(parkSide(-1824, width: 2000, screen: main, kept: limits) == .left)
+assert(parkSide(-2000, width: 2000, screen: main, kept: nil) == .left)  // wholly past the edge, one display
+assert(parkSide(2500, width: 2000, screen: main, kept: limits) == .right)
+assert(parkSide(3008, width: 2000, screen: main, kept: nil) == .right)
+assert(parkSide(-999, width: 2000, screen: main, kept: limits) == nil && parkSide(2007, width: 2000, screen: main, kept: limits) == nil)
+assert(parkSide(-1824, width: 2000, screen: main, kept: nil) == nil)  // one display: macOS keeps a sliver of it on screen
+
 // A point: on a display, the one it is on; between them, the nearest. Edges belong to the display that starts there.
 assert(displayIndex(at: CGPoint(x: -1, y: 300), in: frames) == 1 && displayIndex(at: CGPoint(x: 0, y: 300), in: frames) == 0)
 assert(displayIndex(at: CGPoint(x: 3500, y: 600), in: frames) == 2)  // in the gap between the two on the right

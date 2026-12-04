@@ -42,6 +42,17 @@ func keptOn(_ display: CGRect, width: CGFloat) -> ClosedRange<CGFloat> {
     (display.minX - width / 2).rounded(.up) + 1...(display.maxX - width / 2).rounded(.down) - 1
 }
 
+enum ParkSide { case left, right }
+
+// Basic mode (Basic.swift) moves the real window, and nothing draws it anywhere else. So a window x that is wholly past
+// the screen's edge goes to that side's corner, and so does one that `kept` (keptOn, with another display) would stop
+// short of its goal: held at the limit it would sit over its neighbours, the focused window among them.
+func parkSide(_ x: CGFloat, width: CGFloat, screen: CGRect, kept: ClosedRange<CGFloat>?) -> ParkSide? {
+    if x + width <= screen.minX || kept.map({ x < $0.lowerBound }) == true { return .left }
+    if x >= screen.maxX || kept.map({ x > $0.upperBound }) == true { return .right }
+    return nil
+}
+
 // A frame moved as little as it takes to have its center on `display`.
 func keptFrame(_ frame: CGRect, on display: CGRect) -> CGRect {
     let across = keptOn(display, width: frame.width)
