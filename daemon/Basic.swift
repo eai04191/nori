@@ -108,16 +108,20 @@ private func spring(_ x: inout CGFloat, _ v: inout CGFloat, _ goal: CGFloat, _ d
 }
 
 private func place(_ win: Win, at point: CGPoint, _ move: Move) {
-    var real = CGPoint(x: min(max(point.x, move.lo), move.hi).rounded(), y: point.y.rounded())
+    // Rounded first: Accessibility gets whole points, and the center it lands on is what hands a window over.
+    let goal = CGPoint(x: point.x.rounded(), y: point.y.rounded())
+    var real = CGPoint(x: min(max(goal.x, move.lo), move.hi), y: goal.y)
     parkedFrom[win.id] = nil
     if let p = move.parking {
-        if let side = parkSide(CGRect(origin: point, size: win.frame.size), screen: p.screen, others: p.others) {
+        // A move without lo…hi, a window dragged to another display (moveDragged), is handed over on purpose.
+        let others = move.lo.isFinite ? p.others : []
+        if let side = parkSide(CGRect(origin: goal, size: win.frame.size), screen: p.screen, others: others) {
             if let spot = parkCorner(side, left: p.left, right: p.right) {
                 parkedFrom[win.id] = point
                 real = spot
             }  // other displays meet both corners: lo…hi keeps it
         } else {
-            real.x = point.x.rounded()  // no display there to take it, past lo…hi too
+            real.x = goal.x  // no display there to take it, past lo…hi too
         }
     }
     let mover = movers[win.pid] ?? Mover(win.pid)
