@@ -362,6 +362,10 @@ assert(chords("none")!.isEmpty && chords("option+o mouse99") == nil)
 
 print("several bindings: ok")
 
+// The bracket keys, by their US-layout keycodes.
+assert(chord("option+[")?.key == 33 && chord("ctrl+option+]")?.key == 30 && keyName(33) == "[")
+print("bracket keys: ok")
+
 // A native tab replaces the window it was shown in: same app, same frame. Another app's window, or one elsewhere, is new.
 let tabOld = [(pid: pid_t(10), frame: CGRect(x: 479, y: 49, width: 1212, height: 1343))]
 assert(tabReplacing(pid: 10, frame: CGRect(x: 478, y: 49, width: 1212, height: 1343), removed: tabOld) == 0)

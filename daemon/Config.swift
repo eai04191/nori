@@ -89,7 +89,7 @@ resize-step = 10          # how much grow-width and shrink-width change a window
 # leave-system-gestures = true  # keep Mission Control and App Exposé, from the next launch. macOS may act on nori's swipes too
 
 # Key bindings: modifiers and one key joined by "+". Modifiers: option, ctrl, cmd, shift. Keys: a to z, 0 to 9,
-# - = , . and left, right, up, down. Keys are physical keys on the US layout, so a binding stays put in any
+# - = , . [ ] and left, right, up, down. Keys are physical keys on the US layout, so a binding stays put in any
 # keyboard layout. Mouse buttons too: mouse3 (middle) to mouse32, mouse4 and mouse5 being the side buttons on most
 # mice, with modifiers or without. Several apart by spaces all work: overview = "option+o mouse5". "none" turns a
 # binding off. Each action is also a command, see `nori help`.
@@ -337,7 +337,7 @@ func enabledPlist(_ hotkey: SymbolicHotkey) -> String {
         + "<key>type</key><string>standard</string></dict></dict>"
 }
 
-// Bindings: modifiers and one key joined by "+", e.g. "option+o", "ctrl+shift+1". Keys are letters, digits, "-", "=", ",", ".",
+// Bindings: modifiers and one key joined by "+", e.g. "option+o", "ctrl+shift+1". Keys are letters, digits, "-", "=", ",", ".", "[", "]",
 // the arrows, and mouse buttons "mouse3" (middle) to "mouse32", counted from 1 like X11: mouse4 and mouse5 are the side
 // buttons on most mice. Left and right stay the apps'. Keycodes are from the US layout, so a binding means the same physical key in any layout.
 typealias Chord = (key: Int64, flags: CGEventFlags)
@@ -346,7 +346,7 @@ let keycodes: [String: Int64] = [
     "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13,
     "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "9": 25, "7": 26,
     "8": 28, "0": 29, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46,
-    "-": 27, "=": 24, ",": 43, ".": 47, "left": 123, "right": 124, "down": 125, "up": 126,
+    "-": 27, "=": 24, ",": 43, ".": 47, "[": 33, "]": 30, "left": 123, "right": 124, "down": 125, "up": 126,
 ]
 
 // Mouse button n (1-based) is key mouseKeyBase + n, clear of the keycodes.
