@@ -233,6 +233,7 @@ func handle(_ args: [String]) -> String {
         return ""
     case ("payload", "hooks") where args.count == 3:
         hooksReported(args[2])
+        payloadAnswered()
         return ""
     case ("focus", "window"):
         guard let n = number else { break }

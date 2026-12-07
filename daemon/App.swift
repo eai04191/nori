@@ -295,7 +295,7 @@ func loadPayload() {
     let loader = helpers.appendingPathComponent("loader").path, payload = helpers.appendingPathComponent("payload.dylib").path
     let installed = loaderInstalled(loader: loader, payload: payload)
     let load = (installed ? "/usr/bin/sudo -n " : "") + installedLoader + " " + installedPayload
-    let restart = "killall Dock; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.5; \(load) && exit 0; done; exit 1"
+    let restart = restartScript(app: "Dock", uid: getuid()) + "for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.5; \(load) && exit 0; done; exit 1"
     let install = "{ " + installLoaderScript(loader: shellQuoted(loader), payload: shellQuoted(payload)) + "; } || exit 1; "
     let result = installed ? run("/bin/sh", ["-c", restart]).map(AdminResult.failed) ?? .done
         : runAsAdmin(install + restart, prompt: "nori is installing its loader, so that it can load into Dock without your password from now on.")
@@ -307,6 +307,7 @@ func loadPayload() {
     if !waitForPayload() {
         return loadFailed("The loader finished, but Dock does not answer. Its log:\n/usr/bin/log show --last 5m --predicate 'process == \"Dock\" AND eventMessage CONTAINS \"nori\"'")
     }
+    payloadAnswered()
 }
 
 // Canceled or failed, nori goes on without the payload, and the menu offers another try.

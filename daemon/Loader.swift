@@ -29,6 +29,15 @@ func uninstallScript(bundleID: String) -> String {
         + "set -- /etc/sudoers.d/nori-*; [ -e \"$1\" ] || rm -rf \(installFolder)"
 }
 
+// The shell that restarts Dock (`app`) for a load; launchd starts it again. Dock quits on SIGTERM, unless its main thread
+// hangs: the payload deadlocked there on a display switch on 2026-12-07 (docs/WINDOWSERVER.md), and only SIGKILL ended
+// that Dock. So the Dock that was running gets 2 s, then SIGKILL, by its pid, so the new one isn't hit.
+func restartScript(app: String, uid: uid_t) -> String {
+    "old=$(/usr/bin/pgrep -x -U \(uid) \(app)); /usr/bin/killall \(app); "
+        + "for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 $old 2>/dev/null || break; sleep 0.2; done; "
+        + "[ -z \"$old\" ] || kill -KILL $old 2>/dev/null; "
+}
+
 // Root's part of a first load; the paths come shell-quoted. visudo checks the rule before it goes in place, as a bad file
 // in /etc/sudoers.d stops sudo for the whole machine. sudo skips a file with a dot in its name until then.
 func installLoaderScript(loader: String, payload: String) -> String {

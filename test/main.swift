@@ -359,7 +359,47 @@ assert(clientArgs(["nori"]) == nil)
 assert(clientArgs(["nori", updatedFlag]) == nil)
 assert(clientArgs(["nori", "query", "spaces"]) == ["query", "spaces"])
 
+// Restarting Dock: one that quits on SIGTERM isn't waited for; one that doesn't (its main thread hung) gets SIGKILL
+// after 2 s. A copy of sleep under a name of its own stands in for Dock, so no real process is hit.
+let standInFolder = FileManager.default.temporaryDirectory.appendingPathComponent("nori-test-\(getpid())")
+let standInName = "nori-dock-\(getpid())"  // a process name keeps 16 characters
+let standIn = standInFolder.appendingPathComponent(standInName).path
+try! FileManager.default.createDirectory(at: standInFolder, withIntermediateDirectories: true)
+try! FileManager.default.copyItem(atPath: "/bin/sleep", toPath: standIn)
+func restartStandIn(ignoringTerm: Bool) -> Double {
+    let dock = Process()
+    dock.executableURL = URL(fileURLWithPath: "/bin/sh")
+    dock.arguments = ["-c", (ignoringTerm ? "trap '' TERM; " : "") + "exec '\(standIn)' 30"]
+    try! dock.run()
+    usleep(300_000)  // until the shell has become the stand-in
+    let restart = Process()
+    restart.executableURL = URL(fileURLWithPath: "/bin/sh")
+    restart.arguments = ["-c", restartScript(app: standInName, uid: getuid())]
+    let start = Date()
+    try! restart.run()
+    restart.waitUntilExit()
+    dock.waitUntilExit()
+    assert(dock.terminationReason == .uncaughtSignal && dock.terminationStatus == (ignoringTerm ? SIGKILL : SIGTERM))
+    return Date().timeIntervalSince(start)
+}
+assert(restartStandIn(ignoringTerm: false) < 1)
+assert((2...3).contains(restartStandIn(ignoringTerm: true)))
+try? FileManager.default.removeItem(at: standInFolder)
+
 print("loader: ok")
+
+// A payload stuck in Dock takes every "P" and answers none (Answers.swift): three unanswered, the first 5 s ago.
+var answers = PayloadAnswers()
+answers.sent(at: 0)
+answers.sent(at: 2)
+assert(!answers.stuck(at: 60))  // two: the daemon itself may have paused between them
+answers.sent(at: 4)
+assert(!answers.stuck(at: 4.9) && answers.stuck(at: 5))
+answers.answered()
+assert(!answers.stuck(at: 60))
+answers.sent(at: 61)
+assert(!answers.stuck(at: 120))
+print("answers: ok")
 
 // Restoring a strip (Restore.swift): the same title first, then the next of that app, each entry once.
 var saved = [("a", "one"), ("b", "x"), ("a", "two")].map { RememberedWindow(app: $0.0, title: $0.1, width: 100) }

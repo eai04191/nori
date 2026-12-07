@@ -34,11 +34,18 @@ func send(_ lines: [String]) -> Bool {
 // don't get here: loadPayload blocks the main thread through its restart, and restartDockSoon runs on the way out.
 var payloadLost = false
 var payloadMisses = 0
+// A payload that takes connections but runs nothing (Answers.swift): the menu offers the reload, which ends that Dock.
+var payloadAnswers = PayloadAnswers()
 
 func watchPayload() {
     guard !payloadAlive() else {
         payloadMisses = 0
         if payloadLost { payloadBack() }
+        if payloadAnswers.stuck(at: ProcessInfo.processInfo.systemUptime), !problems.contains(where: { $0.key == "payload-stuck" }) {
+            debugLog("payload stuck: \"P\" goes unanswered")
+            report(Problem(key: "payload-stuck", title: "nori is stuck in Dock", help: "Windows and Spaces stop moving. Choose this to restart Dock and load nori into it again.",
+                           fix: #selector(MenuActions.reloadPayload)))
+        }
         return
     }
     payloadMisses += 1
@@ -53,6 +60,12 @@ func watchPayload() {
              ["Reload", "Later"]) == .alertFirstButtonReturn {
         reloadDockPayload()
     }
+}
+
+// The payload's answer to a "P" (Control.swift), or a new payload in Dock (loadPayload): nothing it left unanswered counts.
+func payloadAnswered() {
+    payloadAnswers.answered()
+    clearProblem("payload-stuck")
 }
 
 // The one call that gets the payload back while nori runs. Cancelled or failed, nori goes on without it.

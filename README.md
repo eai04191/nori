@@ -63,7 +63,7 @@ After that nori lives in the menu bar.
 |---|---|
 | Check for Updates… | asks GitHub for a newer release, which nori also does at launch and each time the menu opens; becomes "Update to vX" once one is found. An app you built yourself opens the release page instead of updating |
 | Settings…, ⌘, | a window with every setting, key binding and app rule. Its toolbar menu opens `~/.config/nori/config.toml` in your text editor and reloads it. See [Config](#config) |
-| Restart Dock and Reload Payload | use it after a rebuild, so Dock runs the new payload. The line under it says whether the payload is running in Dock. If you cancel the password, nori keeps running |
+| Restart Dock and Reload Payload | use it after a rebuild, so Dock runs the new payload. The line under it says whether the payload is running in Dock. If you cancel the password, nori keeps running. A Dock that hasn't quit after 2 seconds is forced to |
 | Quit nori, ⌘Q | puts Spaces and windows back and quits. The payload stays in Dock and does nothing |
 
 #### When something is wrong
@@ -71,6 +71,8 @@ After that nori lives in the menu bar.
 A `!` beside the menu bar item means nori has a problem. The menu then lists each one at the top, with what you lose and what to do; choosing one fixes it where nori can. A problem leaves the list once it is fixed. "Copy Problem Report" puts the list, nori's version and the macOS build on the clipboard for a bug report, and `nori problems` prints the same.
 
 If Dock restarts (a crash, `killall Dock`), nori's payload goes with it, windows and Spaces stop moving, and the overview can't open. nori asks once whether to reload. Reloading restarts Dock again and may ask for your password; choose Later and the menu keeps the offer.
+
+If the payload hangs inside Dock, windows and Spaces stop moving the same way, though Dock is still there. The payload then stops answering nori, and within 10 seconds the menu lists it. Choosing it restarts Dock, forced to quit if it hasn't within 2 seconds, and loads nori into it again.
 
 The payload patches four SkyLight functions in Dock, and first checks their code byte for byte, as it can change between macOS builds. One that doesn't match stays unpatched, and nori lists it with what you lose. The strip and the overview keep working. Without `SLSTransactionSetSpaceTransform` Space switches mix in Dock's horizontal slide and windows on every Space, like a status bar, move with the Spaces; the others cost a black band in Space switches, or a jump or a blink in the overview. Choosing the item copies the report, with the macOS build, for an issue. If macOS lacks a function the payload calls, it doesn't load at all, and nori says so at launch and quits.
 
