@@ -288,6 +288,9 @@ func loaderInstalled(loader: String, payload: String) -> Bool {
 // Restarts Dock first: a payload from an older build may still be inside, and its hooks would block the new one's.
 // task_for_pid on Dock needs root: sudo without a password once the loader is installed, else the password dialog,
 // which installs it (Loader.swift). The loader retries until the new Dock has finished launching.
+// No layout here: at launch this runs before loadStrips (main.swift), and a layout then made the strip from the windows
+// in id order and saved it over strips.json, so a relaunch after an update lost the order. The callers lay out after
+// it: main.swift once the strips are loaded, reloadDockPayload through payloadBack.
 func loadPayload() {
     let loader = helpers.appendingPathComponent("loader").path, payload = helpers.appendingPathComponent("payload.dylib").path
     let installed = loaderInstalled(loader: loader, payload: payload)
@@ -304,7 +307,6 @@ func loadPayload() {
     if !waitForPayload() {
         return loadFailed("The loader finished, but Dock does not answer. Its log:\n/usr/bin/log show --last 5m --predicate 'process == \"Dock\" AND eventMessage CONTAINS \"nori\"'")
     }
-    layout(immediate: false)
 }
 
 // Canceled or failed, nori goes on without the payload, and the menu offers another try.
