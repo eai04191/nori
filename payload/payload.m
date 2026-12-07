@@ -148,7 +148,10 @@ static struct { CGRect frame; CFStringRef uuid; uint64_t spaces[MAX_SPACES]; int
 static int display_count;
 static CGRect layout_screen;     // the display the running layout is on
 static CFStringRef layout_uuid;  // and its id, NULL with one display
-static CGDirectDisplayID link_display;  // what "L" last set
+static CGDirectDisplayID link_display;  // what "L" last set, on link_queue
+// CVDisplayLink holds its lock through on_frame, which waits for the payload queue: whatever takes that lock (setting
+// the display) runs on its own queue, never on the payload one.
+static dispatch_queue_t link_queue;
 
 static int display_index(uint64_t sid)
 {
@@ -1242,9 +1245,14 @@ static void handle_line(char *line)
         break;
     }
     case 'L': {
-        // Vsync of the display that is moving, not of the first one the link found.
+        // Vsync of the display that is moving, not of the first one the link found. On link_queue: set from this queue,
+        // it waited for the link's lock while the link, inside on_frame, waited for this queue. A display unplugged or
+        // switched to another input (a new display to time to, WindowServer slow meanwhile) hung both for good: windows
+        // stopped moving, and Dock's main thread hung behind them on the link's lock at the next display change.
         CGDirectDisplayID display = (CGDirectDisplayID) strtoul(line + 1, NULL, 10);
-        if (display && display != link_display && CVDisplayLinkSetCurrentCGDisplay(display_link, display) == kCVReturnSuccess) link_display = display;
+        if (display) dispatch_async(link_queue, ^{
+            if (display != link_display && CVDisplayLinkSetCurrentCGDisplay(display_link, display) == kCVReturnSuccess) link_display = display;
+        });
         break;
     }
     case 'P': {
@@ -1687,6 +1695,7 @@ static void nori_payload_init(void)
     snprintf(control_path, sizeof(control_path), "/tmp/nori-ctl_%s.socket", getenv("USER") ?: "user");
     notify_queue = dispatch_queue_create("nori.notify", DISPATCH_QUEUE_SERIAL);
     queue = dispatch_queue_create("nori.anim", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
+    link_queue = dispatch_queue_create("nori.link", DISPATCH_QUEUE_SERIAL);
     hook("SLSTransactionSetSpaceTransform", nori_transform_prologue, nori_transform_stub, &nori_transform_resume);
     hook("SLSTransactionSetSpaceShape", nori_shape_prologue, nori_shape_stub, &nori_shape_resume);
     hook("SLSTransactionSetManagedDisplayCurrentSpace", nori_current_prologue, nori_current_stub, &nori_current_resume);

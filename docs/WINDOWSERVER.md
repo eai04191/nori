@@ -209,6 +209,13 @@ The first part was seen on a virtual display beside one real display, with test 
 - A key posted with `CGEventSource` nil opens Mission Control like the real one (symbolic hotkey 32). `open -a "Mission Control"` toggled it too, by Dock's log, but a capture 1.4 s later showed plain desktops: the second of two toggles, or too early, wasn't told apart.
 - `NSScreen.visibleFrame` of the LG had no top inset, the built-in display 38. The real menu bar was hidden here, so that was only the notch. What it says with a menu bar shown on a display that isn't the main one: not verified.
 
+### The only display going away, and CVDisplayLink (macOS 27, build 26B131)
+
+Seen 2026-12-07 on an M4 with one Studio Display (2560×1440 @2x), nori running.
+
+- **The display can go away without being unplugged.** WindowServer logged hotplug "out" for display 2 as it was switched away, and again as its sleep ended; display 71 (`0x47`, 1920×1080) became active meanwhile. Back, display 2 was the only active one. Columns past the right edge came back at x = 2520, 40 pt on screen, placed by macOS. Seen once.
+- **CVDisplayLink holds its lock through the output callback**, and `CVDisplayLinkSetCurrentCGDisplay` and the link's own display reconfiguration callback (`CVDisplayLink::stop`, on Dock's main thread) take it. A sample of the stuck Dock: the link's thread in `on_frame` waiting on `dispatch_sync` to the payload queue, that queue in `CVCGDisplayLink::setCurrentDisplay` and Dock's main thread in `CVDisplayLink::stop`, both on that lock. In a plain process, a callback that does `dispatch_sync` to a queue which calls `CVDisplayLinkSetCurrentCGDisplay` (the same display) after 20 ms of other work hung at the first call; the same call from another queue went through 200 times. Verified. So the payload sets the link's display from a queue of its own (`link_queue`).
+
 ### Creating and removing Desktops (macOS 27)
 
 nori adds and removes real Desktops through Dock's own code, `find_desktop_code` in the payload. How it got there:
