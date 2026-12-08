@@ -219,6 +219,32 @@ var nameAsked = false
 _ = padding("padding-top", on: { nameAsked = true; return "Wide" }())
 assert(!nameAsked)
 
+// with: that table's paddings apply only while the display it names is connected, before the table without `with`;
+// a padding it leaves out comes from the table without, then the shared one.
+let filedWith = parseConfig("""
+padding-top = 40
+padding-bottom = 48
+padding-per-monitor = true
+
+[[monitor]]
+name = "Laptop"
+with = "Big"
+padding-bottom = 4
+
+[[monitor]]
+name = "Laptop"
+padding-bottom = 20
+""")
+assert(filedWith.problems.isEmpty && filedWith.monitors == ["Laptop": ["padding-bottom": 20]])
+assert(filedWith.monitorsWith == [MonitorWith(name: "Laptop", with: "Big", paddings: ["padding-bottom": 4])])
+configFile = filedWith
+connectedDisplayNames = { ["Laptop", "Big"] }
+assert(padding("padding-bottom", on: "Laptop") == 4 && padding("padding-top", on: "Laptop") == 40)
+connectedDisplayNames = { ["Laptop"] }
+assert(padding("padding-bottom", on: "Laptop") == 20)
+configFile.monitors = [:]
+assert(padding("padding-bottom", on: "Laptop") == 48)
+
 print("monitor padding: ok")
 
 // Rules: a table needs app and an action; title must be a valid regex, width 0 < n <= 100.

@@ -59,7 +59,7 @@ import SwiftUI
     // Into the display's last table, as that one wins, or a new one.
     func setPadding(_ key: String, on name: String, to value: TOMLValue) {
         edit { file in
-            tables("monitor", in: file).lastIndex { $0["name"] == .string(name) }
+            tables("monitor", in: file).lastIndex { $0["name"] == .string(name) && $0["with"] == nil }  // the window edits these only
                 .map { settingTOML(file, table: "monitor", index: $0, key: key, to: value) }
                 ?? appendingTOMLTable(file, "monitor", [("name", .string(name)), (key, value)])
         }
