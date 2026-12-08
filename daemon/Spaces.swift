@@ -7,13 +7,27 @@ import Cocoa
 
 @_silgen_name("CGSCopyManagedDisplaySpaces") func CGSCopyManagedDisplaySpaces(_ cid: Int32) -> Unmanaged<CFArray>
 
+// Displays and their Spaces, read once per pass of the main queue: an action asked for them about ten times over, each
+// a WindowServer round trip, slow while it animates. Nothing in one pass waits for them to change. Main thread only.
+private var managedSpacesThisPass: [[String: Any]]?
+
+func managedDisplaySpaces() -> [[String: Any]] {
+    let main = Thread.isMainThread
+    if main, let read = managedSpacesThisPass { return read }
+    let read = CGSCopyManagedDisplaySpaces(cid).takeRetainedValue() as? [[String: Any]] ?? []
+    guard main else { return read }
+    managedSpacesThisPass = read
+    DispatchQueue.main.async { managedSpacesThisPass = nil }
+    return read
+}
+
 // Fullscreen Spaces (an app's native fullscreen or Split View) belong to the app: no strip there (windows(on:)), and
 // no window moved there. A Space keeps its type for life, so each is looked up once.
 private var fullscreenSpaces: [UInt64: Bool] = [:]
 
 func isFullscreen(_ space: UInt64) -> Bool {
     if let known = fullscreenSpaces[space] { return known }
-    let displays = CGSCopyManagedDisplaySpaces(cid).takeRetainedValue() as? [[String: Any]] ?? []
+    let displays = managedDisplaySpaces()
     for listed in displays.flatMap({ $0["Spaces"] as? [[String: Any]] ?? [] }) {
         if let id = (listed["id64"] as? NSNumber)?.uint64Value { fullscreenSpaces[id] = listed["type"] as? Int == 4 }
     }
@@ -22,7 +36,7 @@ func isFullscreen(_ space: UInt64) -> Bool {
 
 // A Space's uuid outlasts its id: macOS keeps it in com.apple.spaces. Empty for a Space that has none.
 func spaceUUIDs() -> [UInt64: String] {
-    let displays = CGSCopyManagedDisplaySpaces(cid).takeRetainedValue() as? [[String: Any]] ?? []
+    let displays = managedDisplaySpaces()
     var uuids: [UInt64: String] = [:]
     for listed in displays.flatMap({ $0["Spaces"] as? [[String: Any]] ?? [] }) {
         if let id = (listed["id64"] as? NSNumber)?.uint64Value, let uuid = listed["uuid"] as? String, !uuid.isEmpty { uuids[id] = uuid }
@@ -49,7 +63,7 @@ var displays = [Display(id: CGMainDisplayID(), uuid: "", spaces: [], current: 0)
 
 func refreshDisplays() {
     let active = CGSGetActiveSpace(cid)
-    let list = CGSCopyManagedDisplaySpaces(cid).takeRetainedValue() as? [[String: Any]] ?? []
+    let list = managedDisplaySpaces()
     let read = list.map { entry -> Display in
         let uuid = entry["Display Identifier"] as? String ?? ""
         // "Main" parses as a zero UUID, which gives display 1: no such display.
@@ -184,7 +198,9 @@ func neighbourDesktop(_ delta: Int) -> Int? {
 // Past either end: nil, or round to the other end with wrap-around.
 func neighbourSpace(_ delta: Int) -> UInt64? {
     let stack = stack(on: focusedDisplay())
-    let j = wrapAround ? (stack.current + delta + stack.ids.count) % stack.ids.count : stack.current + delta
+    // From the Space a switch is on its way to, so quick presses go on past it before Dock gets there.
+    let from = stack.ids.firstIndex(of: focusedSpace()) ?? stack.current
+    let j = wrapAround ? (from + delta + stack.ids.count) % stack.ids.count : from + delta
     return stack.ids.indices.contains(j) ? stack.ids[j] : nil
 }
 

@@ -180,6 +180,7 @@ static CFStringRef display_uuid(const char *text)
 }
 
 // A late frame shows most on the spring's largest step: at most 11% of the way here, 16% at 0.28 (docs/WINDOWSERVER.md).
+static double window_stiffness = GLIDE_STIFFNESS;  // "J": animation-speed
 #define SPRING_RESPONSE 0.4  // seconds per oscillation, like SwiftUI's .spring(response:dampingFraction:)
 #define SPRING_DAMPING 0.78
 static uint64_t layout_spaces[MAX_SPACES];
@@ -865,7 +866,7 @@ static void tick(double frame)
     for (int i = 0; i < fade_count; i++) {
         fade_t f = fades[i];
         double cur = f.cur;
-        glide(&cur, &f.v, f.goal, frame);
+        glide_at(&cur, &f.v, f.goal, frame, window_stiffness);
         f.cur = cur;
         if (fabs(f.goal - cur) < 0.005 && fabs(f.v * frame) < 0.005) f.cur = f.goal; else fades[kept_fades++] = f;
         SLSSetWindowAlpha(SLSMainConnectionID(), f.wid, f.cur);
@@ -880,8 +881,8 @@ static void tick(double frame)
     int kept = 0;
     for (int i = 0; i < anim_count; i++) {
         anim_t a = anims[i];
-        glide(&a.cur.x, &a.v.x, a.goal.x, frame);
-        glide(&a.cur.y, &a.v.y, a.goal.y, frame);
+        glide_at(&a.cur.x, &a.v.x, a.goal.x, frame, window_stiffness);
+        glide_at(&a.cur.y, &a.v.y, a.goal.y, frame, window_stiffness);
         if (fabs(a.goal.x - a.cur.x) < 0.5 && fabs(a.goal.y - a.cur.y) < 0.5 && fabs(a.v.x * frame) < 0.5 && fabs(a.v.y * frame) < 0.5) {
             a.cur = a.goal;
         } else {
@@ -898,8 +899,8 @@ static void tick(double frame)
         resize_t r = resizes[i];
         CGRect b;
         if (SLSGetWindowBounds(SLSMainConnectionID(), r.wid, &b) != kCGErrorSuccess) continue;  // closed
-        glide(&r.drawn, &r.drawn_v, r.goal, frame);
-        glide(&r.cx, &r.cx_v, r.cx_goal, frame);
+        glide_at(&r.drawn, &r.drawn_v, r.goal, frame, window_stiffness);
+        glide_at(&r.cx, &r.cx_v, r.cx_goal, frame, window_stiffness);
         bool settled = fabs(r.goal - r.drawn) < 0.5 && fabs(r.cx_goal - r.cx) < 0.5 && fabs(r.drawn_v * frame) < 0.5 && fabs(r.cx_v * frame) < 0.5;
         if (settled) {
             r.drawn = r.goal;
@@ -1287,6 +1288,11 @@ static void handle_line(char *line)
     case 'I':
         instant = atoi(line + 1);
         break;
+    case 'J': {
+        double speed = strtod(line + 1, NULL);
+        if (speed >= 0.25 && speed <= 4) window_stiffness = GLIDE_STIFFNESS * speed * speed;
+        break;
+    }
     case 'K': {
         int n = atoi(line + 1);
         advisory_on = n > 0;

@@ -7,9 +7,9 @@ import Cocoa
 // [[rule]]: app rules, see Rules.swift. [[monitor]]: one display's padding. Unknown keys and bad values are reported and skipped.
 let paddingKeys = ["padding-top", "padding-bottom", "padding-left", "padding-right"]
 let numberKeys = ["gap"] + paddingKeys + ["resize-step", "inactive-opacity", "border-width", "overview-scale",
-                  "swipe-speed", "space-swipe-distance", "overview-swipe-distance"]
+                  "swipe-speed", "space-swipe-distance", "overview-swipe-distance", "animation-speed"]
 let numberDefaults: [String: Double] = ["resize-step": 10, "inactive-opacity": 1, "border-width": 4, "overview-scale": 0.4,
-                                         "swipe-speed": 1.3, "space-swipe-distance": 50, "overview-swipe-distance": 30]  // the rest: 0
+                                         "swipe-speed": 1.3, "space-swipe-distance": 50, "overview-swipe-distance": 30, "animation-speed": 1]  // the rest: 0
 let flagKeys = ["padding-per-monitor", "launch-at-login", "always-center-single-column", "wrap-around", "focus-follows-mouse", "mouse-follows-focus", "border", "border-inactive", "analytics", "leave-system-gestures"]
 let flagsOn = ["analytics"]
 let choiceKeys = ["overview-background": ["none", "blur"], "center-focused-column": ["always", "never", "on-overflow"],
@@ -76,6 +76,7 @@ resize-step = 10          # how much grow-width and shrink-width change a window
 # border-inactive-color = "#808080"  # theirs
 # overview-background = "blur"  # the wallpaper, blurred, behind the overview's Spaces. Default "none": black
 # overview-scale = 0.5        # size of the Spaces in the overview, 0.2 to 0.8. Default 0.4
+# animation-speed = 1.5       # how fast windows move, fade and resize, 0.5 to 3. Space switches keep Dock's pace. Default 1
 # mouse-modifier = "ctrl+option"  # held for a left drag (move a window) or a right drag (resize it). Default "option"
 # launch-at-login = true      # start Nori.app at login. Move the app to /Applications first
 # analytics = false           # no anonymous `active` event a day, see the README. Default true
@@ -272,6 +273,7 @@ func color(_ key: String) -> [Double] { parseColor(config[key] ?? colorDefaults[
 var overviewScale: CGFloat { min(max(number("overview-scale"), 0.2), 0.8) }
 var analyticsOn: Bool { config["analytics"] != "false" }
 var leaveSystemGestures: Bool { config["leave-system-gestures"] == "true" }
+var animationSpeed: CGFloat { min(max(number("animation-speed"), 0.5), 3) }
 var swipeSpeed: CGFloat { min(max(number("swipe-speed"), 0.25), 5) }  // above 1 the strip outruns the fingers
 var spaceSwipeDistance: CGFloat { min(max(number("space-swipe-distance"), 10), 100) / 100 }  // of the trackpad, per Space
 var overviewSwipeDistance: CGFloat { min(max(number("overview-swipe-distance"), 10), 100) / 100 }  // of the trackpad, closed to open

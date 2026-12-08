@@ -140,7 +140,16 @@ func sendLine(_ fd: Int32, _ line: String) -> Bool {
 // Sends the snapshot to every subscriber if it changed, and to a new one in any case.
 func publish(to new: Int32? = nil) {
     guard !subscribers.isEmpty || new != nil else { return }
-    let line = json(querySpaces([:]), pretty: false)
+    // Which window has focus is asked of the frontmost app, which just after a switch is busy activating: ~30 ms.
+    focusQueue.async {
+        let front = focusedWindowID()
+        DispatchQueue.main.async { publish(to: new, front: front) }
+    }
+}
+
+func publish(to new: Int32?, front: UInt32?) {
+    guard !subscribers.isEmpty || new != nil else { return }
+    let line = json(querySpaces([:], front: front), pretty: false)
     if line != lastPublished {
         lastPublished = line
         subscribers.removeAll { !sendLine($0, line) }
@@ -148,11 +157,12 @@ func publish(to new: Int32? = nil) {
     if let new, sendLine(new, line) { subscribers.append(new) }
 }
 
-// Called wherever state may have changed (poll, layout, a Space switch starting); a burst sends one snapshot.
+// Called wherever state may have changed (poll, layout, a Space switch starting); a burst sends one snapshot, a moment
+// later: built right after each action it held up the next key press and the start of the animation.
 func publishSoon() {
     guard !subscribers.isEmpty, !publishQueued else { return }
     publishQueued = true
-    DispatchQueue.main.async {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
         publishQueued = false
         publish()
     }
@@ -284,7 +294,7 @@ func focusedSpace() -> UInt64 {
 // like the "Switch to Desktop N" shortcuts; fullscreen Spaces get no number. displayNumber: the same within its display.
 // visible: shown on its display ("Current Space" there), with the switch target counted as shown already.
 func spaces() -> [(id: UInt64, number: Int?, displayNumber: Int?, display: String, fullscreen: Bool, visible: Bool)] {
-    let displays = CGSCopyManagedDisplaySpaces(cid).takeRetainedValue() as? [[String: Any]] ?? []
+    let displays = managedDisplaySpaces()
     let focused = focusedSpace()
     var desktops = 0
     return displays.flatMap { display in
@@ -313,12 +323,12 @@ func strip(of space: UInt64, _ listed: [Listed]) -> [UInt32] {
 // Focused window per Space. The current Space: the focused window of the frontmost app, from Accessibility, so a
 // panel or popover on top doesn't count. Others: the frontmost window there, which is the one focused there last.
 // ponytail: z-order guess for other Spaces; keep a per-Space focus history if it guesses wrong.
-func focusedWindows(_ listed: [Listed]) -> [UInt64: UInt32] {
+func focusedWindows(_ listed: [Listed], front: UInt32? = focusedWindowID()) -> [UInt64: UInt32] {
     let active = CGSGetActiveSpace(cid)
     var result: [UInt64: UInt32] = [:]
     for w in listed { for space in w.spaces where space != active && result[space] == nil { result[space] = w.win.id } }
     for space in otherStrips() { if let id = stripFocus[space], listed.contains(where: { $0.win.id == id }) { result[space] = id } }
-    if let front = focusedWindowID(), listed.contains(where: { $0.win.id == front && $0.spaces.contains(active) }) { result[active] = front }
+    if let front, listed.contains(where: { $0.win.id == front && $0.spaces.contains(active) }) { result[active] = front }
     return result
 }
 
@@ -329,11 +339,16 @@ func appName(_ listed: Listed) -> String {
 // A Space's `type` in `query spaces`, and its window's `spaceType` in `query windows`.
 func spaceType(_ fullscreen: Bool) -> String { fullscreen ? "fullscreen" : "desktop" }
 
-func querySpaces(_ opts: [String: String]) -> [[String: Any]] {
+// Windows as of the last listing outside a Space layout. While one runs, windows stay where they are, and listing them
+// made WindowServer, busy with the transforms, keep the main thread (and the swipe's frames) waiting.
+var listedBeforeLayout: [Listed] = []
+
+func querySpaces(_ opts: [String: String], front: UInt32? = focusedWindowID()) -> [[String: Any]] {
     let all = spaces()
     let focused = focusedSpace()
-    let listed = listWindows([])
-    let focusedWins = focusedWindows(listed)
+    if !spaceLayoutBusy || listedBeforeLayout.isEmpty { listedBeforeLayout = listWindows([]) }
+    let listed = listedBeforeLayout
+    let focusedWins = focusedWindows(listed, front: front)
     return all.filter { opts["--current"] == nil || $0.id == focused }.map { space in
         let wins = listed.filter { $0.spaces.contains(space.id) }
         var pids: [pid_t] = []
@@ -364,6 +379,15 @@ func queryWindows(_ opts: [String: String]) -> [[String: Any]] {
     let strips = Dictionary(all.map { ($0.id, strip(of: $0.id, listed)) }, uniquingKeysWith: { a, _ in a })
     let current = rules
     let focused = focusedWindows(listed)[active]
+    // Titles CGWindowList doesn't give (no Screen Recording), from Accessibility: each app once, all apps at the same
+    // time, so a slow one costs its own wait and not everyone's after it.
+    let untitled = Array(Set(listed.filter { $0.spaces.contains(active) && listedTitle($0) == nil }.map(\.win.pid)))
+    var read = [[UInt32: String]](repeating: [:], count: untitled.count)
+    read.withUnsafeMutableBufferPointer { out in
+        DispatchQueue.concurrentPerform(iterations: untitled.count) { out[$0] = axTitles(untitled[$0]) }
+    }
+    let titles = Dictionary(uniqueKeysWithValues: zip(untitled, read))
+    func appTitles(_ pid: pid_t) -> [UInt32: String] { titles[pid] ?? [:] }
     return listed.compactMap { w in
         let id = w.win.id
         let space = w.spaces.contains(active) ? active : w.spaces[0]  // a window on all Spaces lists each of them
@@ -373,7 +397,7 @@ func queryWindows(_ opts: [String: String]) -> [[String: Any]] {
         if let name = opts["--app"], ![appName(w), app?.bundleIdentifier ?? ""].contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) { return nil }
         if let wanted = opts["--id"], wanted != String(id) { return nil }
         if opts["--focused"] != nil, id != focused { return nil }
-        let title = (w.info[kCGWindowName as String] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (space == active ? axTitle(w.win) : nil)
+        let title = (w.info[kCGWindowName as String] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (space == active ? appTitles(w.win.pid)[w.win.id] : nil)
         let frame = w.win.frame
         let fields: [String: Any?] = [
             "id": id, "pid": w.win.pid, "app": appName(w), "bundleId": app?.bundleIdentifier, "title": title,

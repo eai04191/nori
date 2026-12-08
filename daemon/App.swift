@@ -59,6 +59,7 @@ func reloadSettings() {
     settingsModel.refresh()
     showConfigProblems()
     applyLaunchAtLogin()
+    tellPayload()  // animation-speed
     layoutAll()
 }
 

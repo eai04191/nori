@@ -82,10 +82,12 @@ func timeAnimations(to display: CGDirectDisplayID) {
     send(["L \(display)"])
 }
 
-// With separate Spaces off the payload hears nothing, and Dock keeps its own slide: its hooks only know one display
-// at a time. Each "P" it takes is answered (watchPayload, Payload.swift).
+// animation-speed ("J") goes along every time, so a restarted Dock has it too. The rest only with separate Spaces on:
+// off, Dock keeps its own slide, as its hooks only know one display at a time. Each "P" it takes is answered
+// (watchPayload, Payload.swift).
 func tellPayload() {
-    guard separateSpaces, send(["P \(getpid())", "L \(timedTo)"] + displayLines()) else { return }
+    guard send(["J \(animationSpeed)"] + (separateSpaces ? ["P \(getpid())", "L \(timedTo)"] + displayLines() : [])),
+          separateSpaces else { return }
     payloadAnswers.sent(at: ProcessInfo.processInfo.systemUptime)
 }
 
@@ -107,12 +109,12 @@ func pollDisplays() {
 }
 
 // Windows of every Space as of the last real look at them, for while a Space layout runs.
-// ponytail: entries of closed windows stay, like sizedTo's.
+// Entries of closed windows go in pruneClosedWindows (Windows.swift).
 var lastSeen: [UInt32: Win] = [:]
 
 // Frame of each strip window when nori first saw it, for restoreWindows. Kept in strips.json (Persist.swift), so a
 // nori started after a crash still knows where the windows were before nori.
-// ponytail: entries of closed windows stay, like sizedTo's.
+// Entries of closed windows go in pruneClosedWindows (Windows.swift).
 var originalFrames: [UInt32: CGRect] = [:]
 
 // Drops closed windows and inserts new ones right of the focused column.
@@ -164,12 +166,24 @@ func syncColumns() -> (wins: [Win], inserted: Int?, front: UInt32?) {
     return (withPendingWidths(columns.compactMap { byId[$0] }), inserted, live.first?.id)
 }
 
+// Mission Control open: CGWindowList gives its scaled-down frames, and the layout resized windows to them. Neither its
+// opening nor closing is told (Dock's AXExpose notifications never came), so: when several strip windows change size
+// in one look, Accessibility is asked for one of them. Still the size the strip saw last, the frames are scaled, and the
+// strip keeps what it saw last. ponytail: a nori started with Mission Control open has nothing to compare with yet.
+func framesScaled(_ live: [Win]) -> Bool {
+    let changed = live.filter { win in
+        lastSeen[win.id].map { abs($0.frame.width - win.frame.width) >= 1 || abs($0.frame.height - win.frame.height) >= 1 } ?? false
+    }
+    guard changed.count >= 2, let win = changed.first, let last = lastSeen[win.id], let real = axSize(win) else { return false }
+    return abs(real.width - last.frame.width) < 1 && abs(real.height - last.frame.height) < 1
+}
+
 // Strip windows keep the strip's height. Per window: the height it was last asked for, and the height it took then
 // (read back; nil until the app answers). A window at another height is asked again, so one resized by hand goes
 // back; one that refuses or clamps (fixed size, min/max limits, a terminal's cell steps) stays at what it took and
 // isn't asked over and over. The first ask also sets the width a `width` rule asks for, counted like the presets
 // so 50 + 50 fill the usable width exactly.
-// ponytail: entries of closed windows stay; window ids are not reused within a session.
+// Entries of closed windows go in pruneClosedWindows (Windows.swift).
 var sizedTo: [UInt32: (height: CGFloat, took: CGFloat?)] = [:]
 
 func needsHeight(_ win: Win, _ height: CGFloat) -> Bool {
@@ -495,6 +509,7 @@ func toggleFloating() {
 // Quit: strip windows go back to the frames they had before nori. The payload puts every one back in place (and drops
 // its ease); Accessibility reaches only the current Space, so windows on other Spaces keep the size nori gave them.
 func restoreWindows() {
+    writeStrips()  // a save still waiting (saveStrips), before nori goes
     refreshDisplays()
     let open = Dictionary(listWindows([]).map { ($0.win.id, $0.spaces[0]) }, uniquingKeysWith: { a, _ in a })
     var back: [UInt32: CGRect] = [:]

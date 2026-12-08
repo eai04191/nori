@@ -37,10 +37,33 @@ func listedTitle(_ listed: Listed) -> String? {
     (listed.info[kCGWindowName as String] as? String).flatMap { $0.isEmpty ? nil : $0 }
 }
 
+@_silgen_name("CGSCopyWindowsWithOptionsAndTags")
+func CGSCopyWindowsWithOptionsAndTags(_ cid: Int32, _ owner: UInt32, _ spaces: CFArray, _ options: UInt32,
+                                      _ setTags: UnsafeMutablePointer<UInt64>, _ clearTags: UnsafeMutablePointer<UInt64>) -> Unmanaged<CFArray>?
+
+// The Spaces of every window, one WindowServer round trip per Space. CGSCopySpacesForWindows took one per window:
+// 15 ms for 125 windows, more while WindowServer animates, on every listing. Options 7 give what its mask 7 gave.
+// shown: only the Spaces the displays show, all an on-screen listing needs (a sticky window lists just those then). The
+// active one too: in the middle of a switch it may be ahead of the displays' list.
+func windowSpaces(shown: Bool) -> [UInt32: [UInt64]] {
+    let displays = managedDisplaySpaces()
+    let listed = shown ? displays.compactMap { $0["Current Space"] as? [String: Any] } : displays.flatMap { $0["Spaces"] as? [[String: Any]] ?? [] }
+    var spaces = listed.compactMap { ($0["id64"] as? NSNumber)?.uint64Value }
+    if shown, case let active = CGSGetActiveSpace(cid), !spaces.contains(active) { spaces.append(active) }
+    var result: [UInt32: [UInt64]] = [:]
+    for sid in spaces {
+        var set: UInt64 = 0, clear: UInt64 = 0
+        let ids = CGSCopyWindowsWithOptionsAndTags(cid, 0, [sid] as CFArray, 7, &set, &clear)?.takeRetainedValue() as? [UInt32] ?? []
+        for id in ids { result[id, default: []].append(sid) }
+    }
+    return result
+}
+
 // Windows from other apps that are on some Space, front to back, normal layer only, with their Spaces.
 // Skips invisible and tiny helper windows, and windows with an ignore rule.
 func listWindows(_ options: CGWindowListOption) -> [Listed] {
     let list = CGWindowListCopyWindowInfo(options.union(.excludeDesktopElements), kCGNullWindowID) as? [[String: Any]] ?? []
+    let spacesOf = windowSpaces(shown: options.contains(.optionOnScreenOnly))
     let current = rules
     return list.compactMap { info in
         guard info[kCGWindowLayer as String] as? Int == 0,
@@ -51,8 +74,7 @@ func listWindows(_ options: CGWindowListOption) -> [Listed] {
               let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
               let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
               frame.width >= 50, frame.height >= 50,
-              let spaces = CGSCopySpacesForWindows(cid, 7, [id] as CFArray)?.takeRetainedValue() as? [UInt64],
-              !spaces.isEmpty
+              let spaces = spacesOf[id], !spaces.isEmpty
         else { return nil }
         let listed: Listed = ((id, pid, frame), spaces, info)
         return rule(for: listed, in: current)?.ignore == true ? nil : listed
@@ -78,30 +100,6 @@ func inStripArea(_ win: Win) -> Bool {
     separateSpaces || columns.contains(win.id) || CGDisplayBounds(CGMainDisplayID()).contains(CGPoint(x: win.frame.midX, y: win.frame.midY))
 }
 
-// Mission Control shows every window scaled down, and CGWindowList gives the scaled frames then: Claude's 2069 wide
-// window was listed 793 wide, while Accessibility still gave its real size. A strip synced then took those widths, laid
-// the columns out over each other and sized windows to them (a click on a window there runs settleDrop and poll).
-// So when two or more windows already in the strip changed size in one listing, one of them is asked through
-// Accessibility: still its last size there means the list is scaled, and the strip keeps what it saw last.
-// No sign from Dock was found on macOS 27.2.1: Dock's AXExpose* notifications (yabai's way) registered but never
-// came, and Dock's full-screen window at layer 20 is there all along, only on screen with Mission Control or the Dock
-// shown. Not covered: nori started while Mission Control is open has no sizes to compare yet and takes the scaled ones.
-func framesScaled(_ live: [Win]) -> Bool {
-    let changed = live.filter { win in lastSeen[win.id].map { !sameSize($0.frame.size, win.frame.size) } ?? false }
-    guard changed.count >= 2, let win = changed.first, let last = lastSeen[win.id], let real = axSize(win) else { return false }
-    return sameSize(real, last.frame.size)
-}
-
-private func sameSize(_ a: CGSize, _ b: CGSize) -> Bool { abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1 }
-
-func axSize(_ win: Win) -> CGSize? {
-    var value: CFTypeRef?, size = CGSize.zero
-    guard let element = axElement(win),
-          AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &value) == .success, let value,
-          AXValueGetValue(value as! AXValue, .cgSize, &size) else { return nil }
-    return size
-}
-
 // Only an app's standard windows go in the strip, as in OmniWM: dialogs, floating panels, and what isn't among the
 // app's windows at all (sheets, browser popups and bubbles, permission prompts) stay where the app puts them.
 // Asked once per window. An app that doesn't answer keeps the windows already in the strip, so a hung app doesn't lose
@@ -109,7 +107,7 @@ func axSize(_ win: Win) -> CGSize? {
 // not answer at once, and taken as standard then, the dialog joined the strip and the strip scrolled to it.
 // An app that never answers Accessibility at all keeps its new windows out of the strip for good: none seen so far,
 // and a window that never says what it is can't be told from a dialog.
-// ponytail: the cache keeps one entry per window ever seen; prune by the live list if that ever shows.
+// Entries of closed windows go in pruneClosedWindows.
 private var standardWindows: [UInt32: Bool] = [:]
 
 func isStandard(_ win: Win) -> Bool {
@@ -126,23 +124,46 @@ func isStandard(_ win: Win) -> Bool {
         debugLog("isStandard \(win.id): no subrole, \(known ? "kept" : "waits")")
         return known
     }
-    let standard = [kAXStandardWindowSubrole, "AXFullScreenWindow"].contains(subrole as? String) && canGrow(element)
-    standardWindows[win.id] = standard
-    return standard
+    guard [kAXStandardWindowSubrole, "AXFullScreenWindow"].contains(subrole as? String) else {
+        standardWindows[win.id] = false
+        return false
+    }
+    guard let grows = canGrow(element) else { return false }  // asked again: it may get a title yet
+    standardWindows[win.id] = grows
+    return grows
 }
 
 // Settings, About and other fixed-size windows call themselves standard too, but their zoom button is off and they
 // have no working fullscreen one (as AeroSpace tells dialogs). A window without a zoom button at all (custom chrome,
-// frameless Electron) stays in.
-private func canGrow(_ window: AXUIElement) -> Bool {
+// frameless Electron) stays in if it has a close button or a title; a popup with none of those (Safari's address bar
+// suggestions, issue #1) stays out, for now: nil, as a window just made may not have its title yet.
+private func canGrow(_ window: AXUIElement) -> Bool? {
     func button(_ name: String) -> Bool? {
         var value: CFTypeRef?, enabled: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, name as CFString, &value) == .success, let value,
               CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         return AXUIElementCopyAttributeValue(value as! AXUIElement, kAXEnabledAttribute as CFString, &enabled) == .success && enabled as? Bool == true
     }
-    guard let zoom = button(kAXZoomButtonAttribute) else { return true }
+    guard let zoom = button(kAXZoomButtonAttribute) else {
+        var title: CFTypeRef?
+        let titled = AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title) == .success && (title as? String)?.isEmpty == false
+        return button(kAXCloseButtonAttribute) != nil || titled ? true : nil
+    }
     return zoom || button(kAXFullScreenButtonAttribute) == true
+}
+
+// What nori keeps per window, for windows that are gone. Window ids aren't reused within a session, so nothing else
+// drops them, and they piled up by the thousand (strips.json had 2062 frames). Every window that exists, minimized and
+// hidden ones too, is in CGWindowList without options.
+func pruneClosedWindows() {
+    let list = CGWindowListCopyWindowInfo([], kCGNullWindowID) as? [[String: Any]] ?? []
+    let open = Set(list.compactMap { $0[kCGWindowNumber as String] as? UInt32 })
+    guard !open.isEmpty else { return }  // a failed listing must not wipe everything
+    func prune<V>(_ state: inout [UInt32: V]) { state = state.filter { open.contains($0.key) } }
+    prune(&lastSeen); prune(&originalFrames); prune(&sizedTo); prune(&pendingWidths); prune(&dockedTo)
+    prune(&widthBeforeFull); prune(&standardWindows); prune(&windowTitles); prune(&restoreRanks)
+    prune(&floatingByHand); prune(&dimmed)
+    placed.formIntersection(open)
 }
 
 // Resize goes through Accessibility: SLS in Dock can move a window, but an app only relayouts when it resizes itself.
@@ -230,18 +251,19 @@ private func awaitSize(_ id: UInt32, _ size: CGSize) {
     }
 }
 
-// When focus() last ran. Activating an app reaches poll() at once, but CGWindowList puts the app's window in front
-// some 30-80 ms later, so a poll() in between sees the window that was in front before and took it for a new focus.
-var lastOwnFocus: CFTimeInterval = 0
-let ownFocusSettle: CFTimeInterval = 0.3
-
 // Raises this window, then activates its app: activating alone brings up the app's last used window instead.
+// Off the main thread, in order: both wait on the app and WindowServer, ~10 ms a switch and more for a busy app.
+let focusQueue = DispatchQueue(label: "nori.focus", qos: .userInteractive)
+var lastOwnFocus: CFTimeInterval = 0  // poll() leaves focus alone for a moment after one of ours
+
 func focus(_ win: Win) {
     debugLog("focus \(win.id) pid=\(win.pid)")
     lastOwnFocus = CACurrentMediaTime()
     keepRuleFloatingAboveSoon()
-    if let element = axElement(win) { AXUIElementPerformAction(element, kAXRaiseAction as CFString) }
-    NSRunningApplication(processIdentifier: win.pid)?.activate()
+    focusQueue.async {
+        if let element = axElement(win) { AXUIElementPerformAction(element, kAXRaiseAction as CFString) }
+        NSRunningApplication(processIdentifier: win.pid)?.activate()
+    }
 }
 
 // Brings the app of a window on another Space to the front with all its windows, and Dock switches to the Space of
@@ -354,7 +376,7 @@ func keepRuleFloatingAboveSoon(for seconds: CFTimeInterval = 1) {
 // Only the current Space's display: with "Displays have separate Spaces" on and two displays, a docked window on the
 // other one is placed when that display's Space becomes current, not before. One display here, so not worth a loop over
 // otherStrips() that would need stripArea() for each display.
-// ponytail: entries of closed windows stay, like sizedTo's; window ids are not reused within a session.
+// Entries of closed windows go in pruneClosedWindows.
 var dockedTo: [UInt32: (asked: CGRect, answered: Bool, took: CGRect?)] = [:]
 
 // Also refreshes rulePinned from the same listing, every poll.
@@ -392,6 +414,12 @@ func placeDocked() {
     }
 }
 
+func axSize(_ win: Win) -> CGSize? {
+    var value: CFTypeRef?, size = CGSize.zero
+    guard let element = axElement(win), AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &value) == .success,
+          let value, AXValueGetValue(value as! AXValue, .cgSize, &size) else { return nil }
+    return size
+}
 
 // Title without Screen Recording permission, which CGWindowList needs for kCGWindowName. Current Space only.
 func axTitle(_ win: Win) -> String? {
@@ -399,6 +427,17 @@ func axTitle(_ win: Win) -> String? {
     guard let element = axElement(win),
           AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &value) == .success else { return nil }
     return value as? String
+}
+
+// Titles of an app's windows on the current Space, by id.
+func axTitles(_ pid: pid_t) -> [UInt32: String] {
+    var titles: [UInt32: String] = [:]
+    for element in axWindows(pid) ?? [] {
+        var value: CFTypeRef?
+        if let id = axID(element), AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &value) == .success,
+           let title = value as? String { titles[id] = title }
+    }
+    return titles
 }
 
 // The focused window of the frontmost app. A non-activating panel (Raycast, Spotlight) leaves it as it was.

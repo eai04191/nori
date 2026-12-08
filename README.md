@@ -196,6 +196,7 @@ launch-at-login = true    # start Nori.app at login, default false
 analytics = true          # one anonymous `active` event a day, see Analytics, default true
 overview-background = "blur"  # behind the overview's Spaces: "none" (black, default) or "blur"
 overview-scale = 0.4      # size of the Spaces in the overview, 0.2 to 0.8, default 0.4
+animation-speed = 1       # how fast windows move, fade and resize, 0.5 to 3; Space switches keep Dock's pace, default 1
 gesture-strip = "3 sideways"     # the swipe that moves the strip, default "3 sideways"
 gesture-spaces = "3 vertical"    # the swipe that switches Spaces, default "3 vertical"
 gesture-overview = "4 vertical"  # the swipe that opens the overview, default "4 vertical"

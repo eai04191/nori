@@ -1,7 +1,8 @@
 // Updating Nori.app from its GitHub releases, the way Shepherd does: the latest release's Nori.dmg, mounted and its app
 // copied next to the running one, checked to be signed by the running app's team, swapped in, then a relaunch that reloads the
 // payload. Checked at launch, every 6 hours and on each open of the menu, and by hand from the menu's "Check for Updates…",
-// which turns into "Update to vX" once a release is found. Only a Developer ID build (a CI release) installs one: an ad hoc
+// which turns into "Update to vX" once a release is found, with a blue dot on the menu bar icon. Not installed on its own:
+// that restarts Dock, and a new payload asks for the password. Only a Developer ID build (a CI release) installs one: an ad hoc
 // build from make app has no team to check a download against, so it opens the release page. build/nori has no version to
 // compare and shows no such item.
 
@@ -37,8 +38,32 @@ func startUpdates() {
     Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in checkForUpdate(byHand: false) }
 }
 
-// What the item says when nothing is going on.
-private func showOffer() { updateItem.title = offered.map { "Update to v\($0.version)" } ?? checkTitle }
+// What the item says when nothing is going on, and a blue dot on the menu bar icon while a release waits.
+private func showOffer() {
+    updateItem.title = offered.map { "Update to v\($0.version)" } ?? checkTitle
+    showUpdateBadge(offered != nil)
+}
+
+// A layer over the status button, not drawn into the icon: the icon is a template image, which macOS tints for a light
+// or dark menu bar, and a colored dot in it would end that.
+private var updateBadge: CALayer?
+
+private func showUpdateBadge(_ shown: Bool) {
+    guard let button = statusItem.button else { return }
+    if shown, updateBadge == nil {
+        button.wantsLayer = true
+        let badge = CALayer()
+        badge.backgroundColor = NSColor.systemBlue.cgColor
+        badge.cornerRadius = 3.5
+        button.layer?.addSublayer(badge)
+        updateBadge = badge
+    }
+    guard let badge = updateBadge else { return }
+    badge.isHidden = !shown
+    // Top right of the icon, in the button's (flipped) coordinates.
+    let icon = button.cell?.imageRect(forBounds: button.bounds) ?? button.bounds
+    badge.frame = CGRect(x: icon.maxX - 5, y: icon.minY - 1, width: 7, height: 7)
+}
 
 // A release is "v1.2.0" with Nori.dmg among its assets; newer when its version sorts after ours, number by number.
 // A check by hand says what it found, also when there is nothing new or GitHub can't be reached, and one made while a

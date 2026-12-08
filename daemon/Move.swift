@@ -92,7 +92,7 @@ func followMoved(_ id: UInt32, to sid: UInt64, tries: Int = 20) {
 
 // Windows the space rules have looked at. A rule places a window once, when nori first sees it,
 // so it can still be moved elsewhere by hand. That includes the windows already open when nori starts.
-// ponytail: ids of closed windows stay; window ids are not reused within a session.
+// Ids of closed windows go in pruneClosedWindows (Windows.swift).
 var placed: Set<UInt32> = []
 
 // New windows of the current Space whose rule has a space go to that Desktop, like moveFocused does;

@@ -177,8 +177,9 @@ let numberRanges: [String: (slider: ClosedRange<Double>, limits: ClosedRange<Dou
     "swipe-speed": (0.5...3, 0.25...5, 0.1),
     "space-swipe-distance": (20...100, 10...100, 5),
     "overview-swipe-distance": (10...60, 10...100, 5),
+    "animation-speed": (0.5...3, 0.5...3, 0.1),
 ]
-let numberUnits = ["resize-step": "%", "inactive-opacity": "", "overview-scale": "", "swipe-speed": "×",
+let numberUnits = ["resize-step": "%", "inactive-opacity": "", "overview-scale": "", "swipe-speed": "×", "animation-speed": "×",
                    "space-swipe-distance": "%", "overview-swipe-distance": "%"]  // the rest: pt
 
 let gestureNames = ["sideways": "Swipe sideways", "vertical": "Swipe up or down", "pinch": "Pinch", "none": "Off"]

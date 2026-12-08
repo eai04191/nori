@@ -9,10 +9,13 @@
 
 #define GLIDE_STIFFNESS 800.0
 
-// x toward goal over dt seconds; v in x's units per second.
-static void glide(double *x, double *v, double goal, double dt)
+// x toward goal over dt seconds; v in x's units per second. Windows go at animation-speed ("J"): stiffness times its
+// square, so 2 takes half the time. Space switches stay at GLIDE_STIFFNESS.
+static void glide_at(double *x, double *v, double goal, double dt, double stiffness)
 {
-    double w = sqrt(GLIDE_STIFFNESS), e = exp(-w * dt), d = *x - goal, c = *v + w * d;
+    double w = sqrt(stiffness), e = exp(-w * dt), d = *x - goal, c = *v + w * d;
     *x = goal + (d + c * dt) * e;
     *v = (*v - w * c * dt) * e;
 }
+
+static void glide(double *x, double *v, double goal, double dt) { glide_at(x, v, goal, dt, GLIDE_STIFFNESS); }

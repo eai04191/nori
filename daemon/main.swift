@@ -157,11 +157,14 @@ func poll() {
     pollDisplays()
     let before = columns
     let sync = syncColumns()
-    defer { lastFront = sync.front }
+    // CGWindowList puts the app nori just activated in front 30-80 ms later: until then the window in front is the one
+    // focus came from, and focusing it back went back and forth. A click meanwhile is seen by the first poll after.
+    let settling = CACurrentMediaTime() - lastOwnFocus < 0.3
+    defer { if !settling { lastFront = sync.front } }
     placeDocked()
     // Focus that came without a focusColumn: the focused window of the Space just switched to, an app brought back.
     if sync.front != lastFront, let index = sync.wins.firstIndex(where: { $0.id == sync.front }), index == focusedIndex() { warpMouse(to: sync.wins, index) }
-    if sync.front != lastFront, CACurrentMediaTime() - lastOwnFocus < ownFocusSettle {
+    if sync.front != lastFront, settling {
         debugLog("poll settling: own focus \(Int((CACurrentMediaTime() - lastOwnFocus) * 1000)) ms ago")
     }
     if sync.front != lastFront {
@@ -171,8 +174,7 @@ func poll() {
         debugLog("poll inserted index=\(index)")
         focusColumn(at: index)
     } else if sync.front != lastFront, let front = sync.front,
-              let index = columns.firstIndex(of: front), index != focusedIndex(),
-              CACurrentMediaTime() - lastOwnFocus >= ownFocusSettle {
+              let index = columns.firstIndex(of: front), index != focusedIndex(), !settling {
         debugLog("poll refocus \(front) (strip had \(stripFocus[currentSpace].map(String.init) ?? "nil"))")
         focusColumn(at: index)
     } else if columns != before {
@@ -181,4 +183,5 @@ func poll() {
 }
 startEvents()
 Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in poll() }
+Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in pruneClosedWindows() }
 NSApp.run()

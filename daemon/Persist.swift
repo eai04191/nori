@@ -52,13 +52,25 @@ func rememberedStrips(_ strips: [UInt64: (columns: [UInt32], centers: [CGFloat],
     return all.mapValues { $0.map { ["app": $0.app, "title": $0.title, "width": $0.width] } }
 }
 
+// After a layout that may have changed them. Written once things have been still a moment: serializing the file on
+// every layout cost ~10 ms of each window switch.
+var stripsSaveQueued = false
+
 func saveStrips() {
+    guard !stripsSaveQueued else { return }
+    stripsSaveQueued = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { writeStrips() }
+}
+
+func writeStrips() {
+    stripsSaveQueued = false
     guard !poweringOff else { return }
     var strips = savedStrips
     strips[currentSpace] = (columns, columnCenters, stripOffset)
     strips[0] = nil  // the placeholder before the first sync
     var object = Dictionary(uniqueKeysWithValues: strips.map { (String($0.key), ["columns": $0.value.columns, "offset": $0.value.offset] as [String: Any]) })
-    let open = Set(lastSeen.keys)
+    // Windows in a strip or floated from one: lastSeen keeps closed ones, and their frames piled up by the thousand.
+    let open = Set(strips.values.flatMap(\.columns)).union(floatingByHand.keys)
     object["frames"] = Dictionary(uniqueKeysWithValues: originalFrames.filter { open.contains($0.key) }.map { (String($0.key), [$0.value.minX, $0.value.minY, $0.value.width, $0.value.height]) })
     // The width each column has now: quitting puts windows back to "frames", so a restart gives them these again.
     let inStrips = Set(strips.values.flatMap(\.columns))
