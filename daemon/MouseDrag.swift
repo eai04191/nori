@@ -24,17 +24,22 @@ func stripWindow(at point: CGPoint) -> (win: Win, space: UInt64)? {
     return onStrip(space) { windows(on: space).first { $0.id == front && columns.contains($0.id) } }.map { ($0, space) }
 }
 
-// Whether a screenshot is picking its area or window (⇧⌘4, ⇧⌘5, Screenshot.app): /usr/sbin/screencapture then
-// covers every display with a window of its own, and Option + click there is its "window without shadow".
-func screenshotSelecting() -> Bool {
-    let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-    return list.contains { $0[kCGWindowOwnerName as String] as? String == "screencapture" }
+// Whether some process holds WindowServer's event capture: the clicks are its, not the window's under the pointer.
+// A screenshot picking its window does (⇧⌘4 then Space: Option + click is its "without shadow"); /usr/sbin/screencapture
+// asks the same before taking it. Looked up at run time: SkyLight isn't linked into the daemon.
+private let areEventsCaptured: (@convention(c) (Int32, UnsafeMutablePointer<Bool>) -> Int32)? =
+    dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
+        .flatMap { dlsym($0, "SLSAreEventsCaptured") }
+        .map { unsafeBitCast($0, to: (@convention(c) (Int32, UnsafeMutablePointer<Bool>) -> Int32).self) }
+func eventsCaptured() -> Bool {
+    var captured = false
+    return areEventsCaptured?(cid, &captured) == 0 && captured
 }
 
 // A press with the modifier. False, and it goes on to the app, when no strip window is under it,
-// or while a screenshot is selecting.
+// or while another process captures the events.
 func grab(_ type: CGEventType, at p: CGPoint) -> Bool {
-    guard !screenshotSelecting(), let hit = stripWindow(at: p) else { return false }
+    guard !eventsCaptured(), let hit = stripWindow(at: p) else { return false }
     let win = hit.win
     onStrip(hit.space) {
         if type == .rightMouseDown, let i = columns.firstIndex(of: win.id) { focusColumn(at: i) } else { focus(win) }
