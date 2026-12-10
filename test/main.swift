@@ -495,3 +495,13 @@ assert(frontWindow(at: CGPoint(x: 900, y: 80), in: [listed(5, 25, CGRect(x: 0, y
 assert(frontWindow(at: CGPoint(x: 900, y: 80), in: [listed(6, 2147483630, CGRect(x: 895, y: 75, width: 28, height: 40), owner: "Window Server"), stripWin]) == 1)
 assert(frontWindow(at: CGPoint(x: 100, y: 80), in: [menuWin, stripWin]) == nil)
 print("front window: ok")
+
+// macOS can make a tap without the key presses it asked for (seen after a login). Such a tap of this process gives it
+// away by its mask; one that has them all, or another tap of the process, doesn't.
+let keyDownBit: CGEventMask = 1 << CGEventType.keyDown.rawValue
+let mainMask: CGEventMask = keyDownBit | 1 << CGEventType.scrollWheel.rawValue | CGEventMask(1) << 29
+assert(keysDropped(asked: mainMask, masks: [mainMask & ~keyDownBit, 0xde]))
+assert(!keysDropped(asked: mainMask, masks: [mainMask, 0xde]))
+assert(!keysDropped(asked: mainMask, masks: [mainMask & ~keyDownBit, mainMask]))  // the old tap, not gone yet, beside its new one
+assert(!keysDropped(asked: mainMask, masks: [0xde]))
+print("tap keys: ok")

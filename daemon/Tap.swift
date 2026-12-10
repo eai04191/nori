@@ -80,11 +80,19 @@ func onMainLatest(_ point: CGPoint, _ work: @escaping (CGPoint) -> Void) {
     }
 }
 
-func runTap(_ tap: CFMachPort) {
+// Returns the thread's run loop. A tap invalidated later leaves it asleep with no source: wake it, and the thread ends.
+@discardableResult
+func runTap(_ tap: CFMachPort) -> CFRunLoop {
+    var loop: CFRunLoop?
+    let started = DispatchSemaphore(value: 0)
     let thread = Thread {
-        CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+        loop = CFRunLoopGetCurrent()
+        CFRunLoopAddSource(loop, CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+        started.signal()
         CFRunLoopRun()
     }
     thread.qualityOfService = .userInteractive
     thread.start()
+    started.wait()
+    return loop!
 }
