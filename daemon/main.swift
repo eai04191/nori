@@ -19,15 +19,16 @@ var swallowedButtons = Set<Int64>()
 // Key and mouse button bindings. A bound button's press and release don't reach the app. 3-finger scroll events are swallowed: the swipe is handled from raw touches.
 // While the overview is open, clicks pick a Space and Escape closes it; the clicks don't reach apps. Keys: see below.
 // The callback runs on the tap's own thread, Tap.swift: it decides from tapState and leaves the work to the main thread.
-let tap = CGEvent.tapCreate(
+let mainTapEvents: CGEventMask = 1 << CGEventType.keyDown.rawValue | 1 << CGEventType.scrollWheel.rawValue
+    | 1 << CGEventType.leftMouseDown.rawValue | 1 << CGEventType.leftMouseUp.rawValue
+    | 1 << CGEventType.leftMouseDragged.rawValue
+    | 1 << CGEventType.otherMouseDown.rawValue | 1 << CGEventType.otherMouseUp.rawValue
+    | 1 << 29 | 1 << 30 | 1 << 31  // gesture, magnify and swipe (NSEventTypeGesture, Magnify, Swipe)
+func makeMainTap() -> CFMachPort? { CGEvent.tapCreate(
     tap: .cgSessionEventTap,
     place: .headInsertEventTap,
     options: .defaultTap,
-    eventsOfInterest: 1 << CGEventType.keyDown.rawValue | 1 << CGEventType.scrollWheel.rawValue
-        | 1 << CGEventType.leftMouseDown.rawValue | 1 << CGEventType.leftMouseUp.rawValue
-        | 1 << CGEventType.leftMouseDragged.rawValue
-        | 1 << CGEventType.otherMouseDown.rawValue | 1 << CGEventType.otherMouseUp.rawValue
-        | 1 << 29 | 1 << 30 | 1 << 31,  // gesture, magnify and swipe (NSEventTypeGesture, Magnify, Swipe)
+    eventsOfInterest: mainTapEvents,
     callback: { _, type, event, _ in
         // macOS turns a tap off when a callback runs late (or for secure input); off, macOS gestures fight ours.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
@@ -109,9 +110,9 @@ let tap = CGEvent.tapCreate(
         return Unmanaged.passUnretained(event)
     },
     userInfo: nil
-)
+) }
 
-guard let tap = tap else {
+guard let tap = makeMainTap() else {
     restoreSystemGestures()
     fputs("event tap failed: grant Accessibility to this binary\n", stderr)
     exit(1)
@@ -123,7 +124,30 @@ runTap(tap)
 // Secure input turns the tap off, and the gesture that arrives while it is off goes to Mission Control. Retry, since
 // the disable event itself is only delivered with the next event.
 Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-    if !CGEvent.tapIsEnabled(tap: tap) { CGEvent.tapEnable(tap: tap, enable: true) }
+    if let tap = mainTap, !CGEvent.tapIsEnabled(tap: tap) { CGEvent.tapEnable(tap: tap, enable: true) }
+    checkMainTapKeys()
+}
+// A tap without keyDown (TapKeys.swift) is made again, at most every 10 s, as macOS keeps a tap's mask as it made it.
+// Still without them after that, the problem list says so.
+var mainTapRemade = -Double.infinity
+func checkMainTapKeys() {
+    guard keysDropped(asked: mainTapEvents, masks: ownTapMasks()) else {
+        clearProblem("tap-keys")
+        return
+    }
+    guard CACurrentMediaTime() - mainTapRemade >= 10 else {
+        report(Problem(key: "tap-keys", title: "Keys don't reach nori",
+                       help: "macOS left key presses out of nori's event tap, so no key binding works. nori tries again every 10 s; check that nori is on in System Settings → Privacy & Security → Accessibility."))
+        return
+    }
+    mainTapRemade = CACurrentMediaTime()
+    guard let fresh = makeMainTap() else { return }
+    debugLog("main tap made again: it had no keyDown")
+    let old = mainTap
+    mainTap = fresh
+    CGEvent.tapEnable(tap: fresh, enable: true)
+    runTap(fresh)
+    if let old { CFMachPortInvalidate(old) }  // its thread's run loop has no source left, and returns
 }
 // A peer gone mid-write (Dock restarting under the payload socket, a subscriber) must not kill the daemon: EPIPE instead.
 signal(SIGPIPE, SIG_IGN)

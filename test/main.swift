@@ -437,3 +437,13 @@ assert(widthForRoom(1800, from: nil, to: 1361, gap: 16) == 1361)
 assert(widthForRoom(800, from: nil, to: 1361, gap: 16) == 800)
 assert(widthForRoom(800, from: 1361, to: 1361.4, gap: 16) == 800)
 print("room: ok")
+
+// macOS can make a tap without the key presses it asked for (seen after a login). Such a tap of this process gives it
+// away by its mask; one that has them all, or another tap of the process, doesn't.
+let keyDownBit: CGEventMask = 1 << CGEventType.keyDown.rawValue
+let mainMask: CGEventMask = keyDownBit | 1 << CGEventType.scrollWheel.rawValue | CGEventMask(1) << 29
+assert(keysDropped(asked: mainMask, masks: [mainMask & ~keyDownBit, 0xde]))
+assert(!keysDropped(asked: mainMask, masks: [mainMask, 0xde]))
+assert(!keysDropped(asked: mainMask, masks: [mainMask & ~keyDownBit, mainMask]))  // the old tap, not gone yet, beside its new one
+assert(!keysDropped(asked: mainMask, masks: [0xde]))
+print("tap keys: ok")
