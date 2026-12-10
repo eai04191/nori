@@ -21,9 +21,17 @@ func stripWindow(at point: CGPoint) -> (win: Win, space: UInt64)? {
     return onStrip(space) { windows(on: space).first { $0.frame.contains(point) && columns.contains($0.id) } }.map { ($0, space) }
 }
 
-// A press with the modifier. False, and it goes on to the app, when no strip window is under it.
+// Whether a screenshot is picking its area or window (⇧⌘4, ⇧⌘5, Screenshot.app): /usr/sbin/screencapture then
+// covers every display with a window of its own, and Option + click there is its "window without shadow".
+func screenshotSelecting() -> Bool {
+    let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.contains { $0[kCGWindowOwnerName as String] as? String == "screencapture" }
+}
+
+// A press with the modifier. False, and it goes on to the app, when no strip window is under it,
+// or while a screenshot is selecting.
 func grab(_ type: CGEventType, at p: CGPoint) -> Bool {
-    guard let hit = stripWindow(at: p) else { return false }
+    guard !screenshotSelecting(), let hit = stripWindow(at: p) else { return false }
     let win = hit.win
     onStrip(hit.space) {
         if type == .rightMouseDown, let i = columns.firstIndex(of: win.id) { focusColumn(at: i) } else { focus(win) }
