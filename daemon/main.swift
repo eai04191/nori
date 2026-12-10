@@ -120,7 +120,7 @@ guard let tap = makeMainTap() else {
 mainTap = tap
 tapConfigChanged()
 CGEvent.tapEnable(tap: tap, enable: true)
-runTap(tap)
+var mainTapLoop = runTap(tap)
 // Secure input turns the tap off, and the gesture that arrives while it is off goes to Mission Control. Retry, since
 // the disable event itself is only delivered with the next event.
 Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
@@ -143,11 +143,12 @@ func checkMainTapKeys() {
     mainTapRemade = CACurrentMediaTime()
     guard let fresh = makeMainTap() else { return }
     debugLog("main tap made again: it had no keyDown")
-    let old = mainTap
+    let old = mainTap, oldLoop = mainTapLoop
     mainTap = fresh
     CGEvent.tapEnable(tap: fresh, enable: true)
-    runTap(fresh)
-    if let old { CFMachPortInvalidate(old) }  // its thread's run loop has no source left, and returns
+    mainTapLoop = runTap(fresh)
+    if let old { CFMachPortInvalidate(old) }
+    CFRunLoopWakeUp(oldLoop)  // with no source left, its CFRunLoopRun returns and the thread ends
 }
 // A peer gone mid-write (Dock restarting under the payload socket, a subscriber) must not kill the daemon: EPIPE instead.
 signal(SIGPIPE, SIG_IGN)
