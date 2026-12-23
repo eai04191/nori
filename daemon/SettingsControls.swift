@@ -524,7 +524,7 @@ struct RuleSection: View {
                             .help("Pick one of the app's open windows")
                     }
                     Row(title: "Space", help: "A new window moves to this Desktop once") {
-                        Picker("Space", selection: Binding(get: { number("space").map(Int.init) ?? 0 }, set: { model.setRule(index, "space", to: $0 == 0 ? nil : .number(Double($0))) })) {
+                        Picker("Space", selection: Binding<Int>(get: { number("space").map(Int.init) ?? 0 }, set: { model.setRule(index, "space", to: $0 == 0 ? nil : .number(Double($0))) })) {
                             Text("Where it opens").tag(0)
                             ForEach(1...16, id: \.self) { Text("Desktop \($0)").tag($0) }
                         }
